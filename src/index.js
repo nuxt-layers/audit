@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { createLifecycle } from './lifecycle.js'
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const outcomes = new Set(['attempted','denied','authorised','committed','failed','compensated','reversed','cancelled','unconfirmed','pending'])
@@ -28,10 +29,11 @@ export function createAudit(options) {
     if (definitions.has(key)) throw new TypeError('AUDIT_DUPLICATE_DEFINITION')
     definitions.set(key,Object.freeze({...d}))
   }
-  async function tx(work) {
+  async function tx(tenantId,work) {
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
+      await client.query("SELECT set_config('audit.tenant_id',$1,true)",[tenantId])
       const result = await work(client)
       await client.query('COMMIT')
       return result
@@ -57,7 +59,7 @@ export function createAudit(options) {
     const assertion = projection(producer,e,d)
     const fingerprint = digest(assertion)
     try {
-      return await tx(async db => {
+      return await tx(producer.tenantId,async db => {
         const scope = [producer.tenantId,producer.source]
         await db.query('INSERT INTO audit.streams (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
         const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]
@@ -95,7 +97,7 @@ export function createAudit(options) {
     const caller = await authorised(event,source,'audit.query')
     if (!caller) return failure('AUDIT_DENIED')
     try {
-      return await tx(async db => {
+      return await tx(caller.tenantId,async db => {
         await control(db,caller,source,'audit.query')
         const rows = (await db.query('SELECT sequence,evidence_id,received_at,assertion FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[caller.tenantId,source,after,limit+1])).rows
         const page = rows.slice(0,limit).map(r => ({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17]}))
@@ -107,7 +109,7 @@ export function createAudit(options) {
     const caller = await authorised(event,source,'audit.verify')
     if (!caller) return failure('AUDIT_DENIED')
     try {
-      return await tx(async db => {
+      return await tx(caller.tenantId,async db => {
         await control(db,caller,source,'audit.verify')
         const scope = [caller.tenantId,source]
         const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
@@ -129,5 +131,5 @@ export function createAudit(options) {
       })
     } catch { return {status:'unknown',coverage:'unknown',reason:'unavailable'} }
   }
-  return Object.freeze({submit,query,verify})
+  return Object.freeze({submit,query,verify,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
 }

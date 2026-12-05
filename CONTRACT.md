@@ -1,10 +1,10 @@
 # Audit consumer contract
 
-Development candidate, not accepted or released. Native durable custody foundation only.
+Development candidate, not accepted or released. Native durable custody and lifecycle candidate.
 
 ## Install
 
-`"@nuxt-layers/audit": "github:nuxt-layers/audit#master"` is the intended dependency after acceptance. During candidate review use the exact candidate commit. Node 26.13+; ESM JavaScript runtime with TypeScript declarations, no runtime dependencies. Apply the package's exported migrations/001-initial.sql using a privileged migration connection before composing. Give the separate runtime role USAGE on audit, SELECT/INSERT on streams and evidence, UPDATE on streams, and INSERT on control_events; do not grant UPDATE/DELETE/TRUNCATE on evidence or control_events. Runtime role must not own the schema or tables.
+`"@nuxt-layers/audit": "github:nuxt-layers/audit#master"` is the intended dependency after acceptance. During candidate review use the exact candidate commit. Node 26.13+; ESM JavaScript runtime with TypeScript declarations, no runtime dependencies. Apply the package's exported migrations/001-initial.sql and migrations/002-lifecycle.sql using a privileged migration connection before composing. Give the separate runtime role USAGE on audit, SELECT/INSERT on streams and evidence, UPDATE on streams, INSERT on control_events, SELECT/INSERT/UPDATE on journal_heads, SELECT/INSERT on journal; do not grant UPDATE/DELETE/TRUNCATE on evidence, journal or control_events. Runtime role must not own the schema or tables.
 
 ```ts
 import { createAudit } from '@nuxt-layers/audit'
@@ -13,7 +13,7 @@ const audit = createAudit({pool, resolveCaller, resolveProducer, decide, definit
 
 ## Settings
 
-No environment variables. Required deployment definitions have source, type, positive integer version, policyRevision, retentionClass and captureTier (standard, controlled, critical). Duplicate definitions fail composition. Optional now() returns Date, default system UTC. Definitions are immutable for the service lifetime. No dynamic policy editing or retention execution is supplied.
+No environment variables. Required deployment definitions have source, type, positive integer version, policyRevision, retentionClass and captureTier (standard, controlled, critical). Duplicate definitions fail composition. Optional now() returns Date, default system UTC. Definitions are immutable for the service lifetime. No dynamic policy editing or disposal execution is supplied.
 
 ## Host passes
 
@@ -22,6 +22,9 @@ No environment variables. Required deployment definitions have source, type, pos
 - resolveProducer(event): same caller context plus source, actorKind (human/service/delegated/automated/anonymous/unknown), optional assuranceRef (opaque identifier). Must independently establish source eligibility and tenant, not take identity from request body.
 - decide(caller, action, resource): {allowed, reason}; absent, exception or anything other than allowed=true refuses. Resource {tenantId,type:'audit.stream',id:source}. The host must authorise the entire stream for read/verify. No fine-grained resource disclosure yet.
 - definitions: readonly array of the approved deployment definitions above. Producer cannot choose capture tier, retention class or policy version.
+
+- approveLifecycle(input): optional trusted policy port; mandatory for source checkpoints and hold/release. Receives event, trusted caller, source and the validated request; returns allowed=true and opaque approval reference only after verifying source checkpoint authority or preservation obligations, fresh assurance and independent approval where required. Missing/failed approval denies.
+- All DB operations set transaction-local audit.tenant_id from trusted context; RLS is defence in depth, not protection against a compromised runtime credential. Runtime roles must not have BYPASSRLS.
 
 ## Client and server functions
 
@@ -33,9 +36,17 @@ Server only. Root exports createAudit and types Caller, Producer, Resource, Acti
 
 Failure codes: AUDIT_INVALID_COMPOSITION, AUDIT_INVALID_DEFINITION, AUDIT_DUPLICATE_DEFINITION (configuration throws); AUDIT_UNTRUSTED_PRODUCER, AUDIT_INVALID_ASSERTION, AUDIT_UNSUPPORTED_DEFINITION, AUDIT_DENIED, AUDIT_IDEMPOTENCY_CONFLICT, AUDIT_SEQUENCE_CONFLICT, AUDIT_CUSTODY_UNCERTAIN, AUDIT_INVALID_QUERY, AUDIT_UNAVAILABLE. Verification may return unknown with reason no-stream, verification-bound or unavailable.
 
+Additional server methods:
+- record(event,{source,requestId,kind,reason,first,last}) for checkpoint: positive safe integer inclusive source sequence range, at most 100000 positions, authorised host attestation required. Latest registered checkpoint is the coverage scope, not proof of source truth.
+- record(event,{source,requestId,kind,reason,reference}) for annotation/dispute/finding/hold: reference is an existing evidence UUID; release references a hold entry UUID. reason is an opaque reason code, not free text. Append-only review and preservation journal, idempotent request IDs per tenant/source; accepted after commit. Holds/release require policy approval, but no disposal operation is exposed yet. Review findings do not modify source truth.
+- review(event,{source,after?,limit?}): journal pages (sequence, entryId, kind, body, recordedAt); same limits as query. Body is [first,last,reason,approvalRef] for checkpoint; [reference,reason,approvalRef|null] otherwise. Whole-stream authority is required.
+- coverage(event,source): verifies journal and checks presence of the latest approved checkpoint range; covered/incomplete with explicit gaps or unknown. Does not check evidence chain or prove source truth.
+- health(event,source): observed accepted count, active hold count and configured definitions; integrity/coverage explicitly not checked.
+- Lifecycle failures: AUDIT_INVALID_CONTROL, AUDIT_APPROVAL_REQUIRED, AUDIT_EVIDENCE_NOT_FOUND, AUDIT_HOLD_NOT_FOUND, AUDIT_HOLD_RELEASED, AUDIT_CONTROL_UNCERTAIN plus common failure codes. Replay identical request and stable approval reference to reconcile uncertain commit.
+
 ## Permissions
 
-audit.submit: trusted producer submission to its registered stream. audit.query: sensitive stream summary read. audit.verify: privileged stream integrity check. All denied unless the trusted decision explicitly permits.
+audit.submit: trusted producer submission to its registered stream. audit.query: sensitive stream summary read. audit.verify: privileged stream integrity check. audit.checkpoint: source checkpoint registration; audit.preserve: hold/release; audit.review: append review annotations/disputes/findings; audit.review.read: protected journal read; audit.coverage: checkpoint reconciliation; audit.health: scoped health. All denied unless the trusted decision explicitly permits.
 
 ## Screens
 
@@ -47,4 +58,4 @@ All operations use the returned service. No Nuxt or HTTP dependency.
 
 ## You will hit this
 
-Identifiers are 1–128 ASCII characters, beginning alphanumeric, followed by alphanumeric, dot, underscore, colon or hyphen. Use opaque identifiers, never passwords, tokens, personal names or free text. Stable producer identity and definitions are required for retries; changes to the fingerprint yield a conflict, never overwrite. Source sequence is optional and unique per stream, not proof of complete emission. No accepted evidence is overwritten. A local chain does not protect against privileged database rewrites or deletion of the entire stream. The separate control journal has no independent integrity guarantee yet. Deployment-specific mandatory receipt/anchor policy remains the originator's responsibility. Retention/holds/disposal, review, portability, independent coverage, control health, attestation, protected taxonomy evolution and optional presentation are unfinished; do not use for production evidential obligations.
+Identifiers are 1–128 ASCII characters, beginning alphanumeric, followed by alphanumeric, dot, underscore, colon or hyphen. Use opaque identifiers, never passwords, tokens, personal names or free text. Stable producer identity and definitions are required for retries; changes to the fingerprint yield a conflict, never overwrite. Source sequence is optional and unique per stream, not proof of complete emission. No accepted evidence is overwritten. A local chain does not protect against privileged database rewrites or deletion of the entire stream. The separate control journal has no independent integrity guarantee yet. Deployment-specific mandatory receipt/anchor policy remains the originator's responsibility. Retention execution/disposal, portability, independent anchoring, full control integrity, attestation, protected taxonomy evolution and optional presentation are unfinished; do not use for production evidential obligations.

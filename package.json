@@ -13,12 +13,15 @@
       "types": "./src/index.d.ts",
       "import": "./src/index.js"
     },
-    "./migrations/001-initial.sql": "./migrations/001-initial.sql"
+    "./migrations/001-initial.sql": "./migrations/001-initial.sql",
+    "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql"
   },
   "files": [
     "src",
     "migrations",
-    "CONTRACT.md"
+    "CONTRACT.md",
+    "infrastructure-requirements.json",
+    "STORAGE-REGISTER.md"
   ],
   "scripts": {
     "test": "node --test"
