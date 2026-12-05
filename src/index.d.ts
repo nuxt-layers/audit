@@ -1,7 +1,7 @@
 export type Caller = {tenantId:string; subjectId:string|null; assurance:unknown}
 export type Producer = Caller & {source:string; actorKind:'human'|'service'|'delegated'|'automated'|'anonymous'|'unknown'; assuranceRef?:string}
 export type Resource = {tenantId:string;type:'audit.stream';id:string;purpose?:string}|{tenantId:string;type:'audit.resource';id:string;source:string;targetType:string;purpose:string}
-export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'|'audit.catalogue'|'audit.detail'|'audit.definition.change'|'audit.resource.query'|'audit.retention.run'|'audit.anchor'|'audit.anchor.verify'|'audit.exchange'
+export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'|'audit.catalogue'|'audit.detail'|'audit.definition.change'|'audit.resource.query'|'audit.retention.run'|'audit.anchor'|'audit.anchor.verify'|'audit.exchange'|'audit.import'|'audit.exchange.read'
 export type CaptureTier = 'standard'|'controlled'|'critical'
 export type Outcome = 'attempted'|'denied'|'authorised'|'committed'|'failed'|'compensated'|'reversed'|'cancelled'|'unconfirmed'|'pending'
 export type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier;family:number;purpose:string;sensitivity:string;allowedOutcomes:readonly Outcome[];allowedActors:readonly Producer['actorKind'][];initiallyActive?:boolean}
@@ -46,6 +46,8 @@ export interface Audit<E> {
  anchor(event:E,request:AnchorRequest):Promise<AnchorResult>
  verifyAnchor(event:E,request:{source:string;purpose:string}):Promise<AnchorVerification>
  exchange(event:E,request:ExchangeRequest):Promise<ExchangeResult>
+ importEvidence(event:E,request:Omit<ExchangeRequest,'direction'>):Promise<ImportResult>
+ exchanges(event:E,request:{source:string;purpose:string;limit?:number}):Promise<ExchangeHistory>
 }
 export function createAudit<E>(options:Options<E>):Audit<E>
 
@@ -74,5 +76,8 @@ export interface WitnessPort {publish(input:{statement:AnchorStatement;digest:st
 export type AnchorResult=Failure|{status:'witnessed';reference:string;digest:string;heads:AnchorHead[]}
 export type AnchorVerification=Failure|{status:'unknown'|'failed';reason:string}|{status:'verified-prefix';reference:string;heads:AnchorHead[];evidence:'verified'|'incomplete';limitation:string}
 export type ExchangeRequest={source:string;purpose:string;requestId:string;direction:'import'|'export'|'transfer-proposal';provider:string;packageDigest:string;reference:string}
-export interface ExternalCustodyPort {exchange(input:ExchangeRequest&{tenantId:string;actor:string;approval:string}):Promise<ProviderReceipt&{verified:boolean}>}
+export interface ExternalCustodyPort {exchange(input:ExchangeRequest&{tenantId:string;actor:string;approval:string}):Promise<ProviderReceipt&{verified:boolean}>;readAssertion?(input:{tenantId:string;source:string;provider:string;reference:string;packageDigest:string}):Promise<{verified:boolean;digest:string;assertion:Assertion}>}
 export type ExchangeResult=Failure|{status:'receipt-verified';reference:string;digest:string;classification:'external-assertion-reference'|'external-custody-receipt';authority:'unchanged'}
+
+export type ImportResult=Failure|{status:'import-observed';externalReceipt:Extract<ExchangeResult,{status:'receipt-verified'}>;localReceipt:Receipt;classification:'external-assertion';authority:'unchanged'}
+export type ExchangeHistory=Failure|{status:'ok';records:{requestId:string;kind:string;status:'receipt-recorded'|'pending-or-uncertain';reference:string|null;digest:string|null;observedAt:string|null}[];truncated:boolean}

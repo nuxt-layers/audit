@@ -11,7 +11,7 @@ const usable=x=>x.status==='verified'||x.status==='incomplete'
 const scopeRequest=r=>valid(r?.source)&&valid(r?.purpose)
 const proofShape=p=>p&&valid(p.reference)&&sha(p.digest)&&instant(p.observedAt)
 
-export function createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal,append,record,options,summarise}){
+export function createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal,append,record,options,summarise,submit,resolveProducer}){
   async function qualifiedTime(){
     try{const r=await options.readTime?.();return r?.quality==='qualified'&&instant(r.time)&&valid(r.reference)?r:null}catch{return null}
   }
@@ -27,9 +27,14 @@ export function createAdvanced({tx,authorised,control,now,definitions,required,v
     const time=await qualifiedTime(),approved=await approval(caller,r,event)
     if(!time)return fail('AUDIT_TIME_UNAVAILABLE','unavailable')
     if(!approved)return fail('AUDIT_APPROVAL_REQUIRED')
-    if(r.effectiveAt<time.time)return fail('AUDIT_EFFECTIVE_TIME_PAST')
     try{return await tx(caller.tenantId,async db=>{
       await control(db,caller,r.source,'audit.definition.change')
+      const previous=(await db.query("SELECT entry_id,recorded_at,subject_id,kind,body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND request_id=$3",[caller.tenantId,r.source,r.requestId])).rows[0]
+      if(previous){
+        const b=previous.body
+        return previous.kind==='definition'&&previous.subject_id===caller.subjectId&&b[0]===r.type&&b[1]===r.version&&b[2]===r.operation&&b[3]===r.effectiveAt?{status:'accepted',entryId:previous.entry_id,recordedAt:previous.recorded_at,duplicate:true}:fail('AUDIT_IDEMPOTENCY_CONFLICT')
+      }
+      if(r.effectiveAt<time.time)return fail('AUDIT_EFFECTIVE_TIME_PAST')
       await db.query('INSERT INTO audit.streams (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',[caller.tenantId,r.source])
       return append(db,caller,r.source,r.requestId,'definition',[r.type,r.version,r.operation,r.effectiveAt,approved.reference,time.reference])
     })}catch{return fail('AUDIT_CONTROL_UNCERTAIN','uncertain')}
@@ -124,7 +129,7 @@ export function createAdvanced({tx,authorised,control,now,definitions,required,v
       const row=(await db.query("SELECT statement FROM audit.exchanges WHERE tenant_id=$1 AND source=$2 AND request_id=$3 AND kind='anchor'",[...scope,proof.requestId])).rows[0]
       if(!row||anchorDigest(row.statement)!==proof.digest)return {status:'failed',reason:'witness-commitment-mismatch'}
       const current=await snapshot(db,scope)
-      if(!current)return {status:'unknown',reason:'local-integrity-unavailable'}
+      if(!current){const head=(await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2',scope)).rows[0];return !head&&row.statement.heads.some(h=>h.kind==='evidence'&&h.sequence>0)?{status:'failed',reason:'rollback-detected'}:{status:'unknown',reason:'local-integrity-unavailable'}}
       const anchored=row.statement.heads
       for(const h of anchored){
         const head=current.heads.find(x=>x.kind===h.kind)
@@ -162,5 +167,46 @@ export function createAdvanced({tx,authorised,control,now,definitions,required,v
       return {status:'receipt-verified',reference:receipt.reference,digest:receipt.digest,classification:kind==='import'?'external-assertion-reference':'external-custody-receipt',authority:'unchanged'}
     }catch{return fail('AUDIT_EXTERNAL_UNCERTAIN','uncertain')}
   }
-  return {changeDefinition,resourceQuery,retention,anchor,verifyAnchor,exchange}
+  async function importEvidence(event,r){
+    if(!exact(r,['source','purpose','requestId','provider','packageDigest','reference'])||!scopeRequest(r)||!valid(r.requestId)||!valid(r.provider)||!sha(r.packageDigest)||!valid(r.reference))return fail('AUDIT_INVALID_CONTROL')
+    const caller=await authorised(event,r.source,'audit.import',r.purpose)
+    if(!caller)return fail('AUDIT_DENIED')
+    if(!options.externalCustody?.readAssertion)return fail('AUDIT_EXTERNAL_UNAVAILABLE','unavailable')
+    // The exchange receipt is separately verified and durable before local intake.
+    const receipt=await exchange(event,{...r,direction:'import'})
+    if(receipt.status!=='receipt-verified')return receipt
+    let imported,producer
+    try{
+      imported=await options.externalCustody.readAssertion({tenantId:caller.tenantId,source:r.source,provider:r.provider,reference:r.reference,packageDigest:r.packageDigest})
+      producer=await resolveProducer(event)
+    }catch{return fail('AUDIT_EXTERNAL_UNCERTAIN','uncertain')}
+    if(imported?.verified!==true||imported.digest!==r.packageDigest||!imported.assertion||producer?.tenantId!==caller.tenantId||producer.source!==r.source)return fail('AUDIT_EXTERNAL_ASSERTION_UNTRUSTED')
+    // A source-owned stable external event identity is required; never synthesise a new business event on retry.
+    const a=imported.assertion
+    if(!valid(a.sourceEventId))return fail('AUDIT_EXTERNAL_ASSERTION_UNTRUSTED')
+    const scope=[caller.tenantId,r.source]
+    const link=[r.requestId,r.packageDigest,r.provider,r.reference,a.sourceEventId]
+    try{
+      const matched=await tx(caller.tenantId,async db=>{
+        await control(db,caller,r.source,'audit.import')
+        await db.query('INSERT INTO audit.import_links (tenant_id,source,request_id,package_digest,provider,external_reference,source_event_id) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',[...scope,...link])
+        const row=(await db.query('SELECT package_digest,provider,external_reference,source_event_id FROM audit.import_links WHERE tenant_id=$1 AND source=$2 AND request_id=$3',[...scope,r.requestId])).rows[0]
+        return row?.package_digest===r.packageDigest&&row.provider===r.provider&&row.external_reference===r.reference&&row.source_event_id===a.sourceEventId
+      })
+      if(!matched)return fail('AUDIT_IDEMPOTENCY_CONFLICT')
+    }catch{return fail('AUDIT_CONTROL_UNCERTAIN','uncertain')}
+    const local=await submit(event,a)
+    return {status:'import-observed',externalReceipt:receipt,localReceipt:local,classification:'external-assertion',authority:'unchanged'}
+  }
+  async function exchanges(event,r){
+    if(!exact(r,['source','purpose','limit'])||!scopeRequest(r)||!positive(r.limit??50)||(r.limit??50)>100)return fail('AUDIT_INVALID_QUERY')
+    const caller=await authorised(event,r.source,'audit.exchange.read',r.purpose)
+    if(!caller)return fail('AUDIT_DENIED')
+    try{return await tx(caller.tenantId,async db=>{
+      await control(db,caller,r.source,'audit.exchange.read')
+      const rows=(await db.query('SELECT e.request_id,e.kind,r.reference,r.digest,r.observed_at FROM audit.exchanges e LEFT JOIN audit.exchange_receipts r USING (tenant_id,source,request_id,kind) WHERE e.tenant_id=$1 AND e.source=$2 ORDER BY e.request_id,e.kind LIMIT $3',[caller.tenantId,r.source,(r.limit??50)+1])).rows
+      return {status:'ok',records:rows.slice(0,r.limit??50).map(x=>({requestId:x.request_id,kind:x.kind,status:x.reference?'receipt-recorded':'pending-or-uncertain',reference:x.reference,digest:x.digest,observedAt:x.observed_at})),truncated:rows.length>(r.limit??50)}
+    })}catch{return fail('AUDIT_UNAVAILABLE','unavailable')}
+  }
+  return {changeDefinition,resourceQuery,retention,anchor,verifyAnchor,exchange,importEvidence,exchanges}
 }

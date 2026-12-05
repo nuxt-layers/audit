@@ -18,7 +18,12 @@
     "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql",
     "./migrations/004-governed-disposition.sql": "./migrations/004-governed-disposition.sql",
     "./migrations/005-taxonomy.sql": "./migrations/005-taxonomy.sql",
-    "./migrations/006-governance.sql": "./migrations/006-governance.sql"
+    "./migrations/006-governance.sql": "./migrations/006-governance.sql",
+    "./migrations/007-import-links.sql": "./migrations/007-import-links.sql",
+    "./relay": {
+      "types": "./src/relay.d.ts",
+      "import": "./src/relay.js"
+    }
   },
   "files": [
     "src",

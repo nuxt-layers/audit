@@ -66,6 +66,7 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
         const found=(await db.query('SELECT 1 FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND evidence_id=$3::uuid',[caller.tenantId,source,reference])).rows.length
         if(!found)return fail('AUDIT_EVIDENCE_NOT_FOUND')
       }
+      await control(db,caller,source,action)
       return append(db,caller,source,requestId,kind,body)
     })}catch{return fail('AUDIT_CONTROL_UNCERTAIN','uncertain')}
   }

@@ -61,13 +61,13 @@ export function createAudit(options) {
     let p
     try { p = await resolveProducer(event) } catch { return failure('AUDIT_UNTRUSTED_PRODUCER') }
     if (!asContext(p) || !valid(p.source) || !['human','service','delegated','automated','anonymous','unknown'].includes(p.actorKind) || (p.assuranceRef != null && !valid(p.assuranceRef)) || (p.actorKind === 'human' && p.subjectId === null)) return failure('AUDIT_UNTRUSTED_PRODUCER')
-    if (!inputValid(input)) return failure('AUDIT_INVALID_ASSERTION')
+    if (!inputValid(input)) {await deniedControl(p,p.source,'audit.submit.invalid');return failure('AUDIT_INVALID_ASSERTION')}
     // Copy only validated, fixed fields before awaiting another provider.
     const e = Object.freeze(Object.fromEntries(recordKeys.filter(k => own(input,k)).map(k => [k,input[k]])))
     const producer = Object.freeze(Object.fromEntries(contextKeys.filter(k => own(p,k)).map(k => [k,p[k]])))
     const d = definitions.get(JSON.stringify([producer.source,e.type,e.version]))
-    if (!d) return failure('AUDIT_UNSUPPORTED_DEFINITION')
-    if(!d.allowedOutcomes.includes(e.outcome)||!d.allowedActors.includes(producer.actorKind))return failure('AUDIT_DEFINITION_CONSTRAINT')
+    if (!d) {await deniedControl(p,p.source,'audit.submit.definition');return failure('AUDIT_UNSUPPORTED_DEFINITION')}
+    if(!d.allowedOutcomes.includes(e.outcome)||!d.allowedActors.includes(producer.actorKind)){await deniedControl(p,p.source,'audit.submit.constraint');return failure('AUDIT_DEFINITION_CONSTRAINT')}
     if (!await permitted(p,'audit.submit',streamResource(producer.tenantId,producer.source))) {await deniedControl(p,producer.source,'audit.submit');return failure('AUDIT_DENIED')}
     const original = projection(producer,e,d)
     const fingerprint = digest([...original,d.family,d.purpose,d.sensitivity])
@@ -92,10 +92,10 @@ export function createAudit(options) {
         } catch { return failure('AUDIT_POLICY_UNAVAILABLE','unavailable') }
         if(policy?.allowed!==true||!valid(policy.reference)||!valid(policy.region)||!instant(policy.retainUntil)||policy.retainUntil<=reading.time||typeof policy.requireQualifiedTime!=='boolean')return failure('AUDIT_POLICY_REQUIRED')
         if(policy.requireQualifiedTime&&reading.quality!=='qualified')return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
-        const policyChanges=(await db.query("SELECT body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 ORDER BY sequence DESC LIMIT 1000",[...scope,e.type,String(e.version)])).rows
-        if(policyChanges.length){
+        const changes=(await db.query("SELECT 1 FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 LIMIT 1",[...scope,e.type,String(e.version)])).rows
+        if(changes.length){
           if(reading.quality!=='qualified')return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
-          const effective=policyChanges.find(r=>r.body[3]<=reading.time)
+          const effective=(await db.query("SELECT body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 AND body->>3<=$5 ORDER BY sequence DESC LIMIT 1",[...scope,e.type,String(e.version),reading.time])).rows[0]
           if(effective?.body[2]==='retire'||(!effective&&d.initiallyActive===false))return failure('AUDIT_DEFINITION_RETIRED')
         }else if(d.initiallyActive===false)return failure('AUDIT_DEFINITION_RETIRED')
         const assertion=[...original,policy.reference,policy.retainUntil,policy.region,reading.quality,reading.reference??null,d.family,d.purpose,d.sensitivity]
@@ -108,7 +108,7 @@ export function createAudit(options) {
     } catch { return failure('AUDIT_CUSTODY_UNCERTAIN','uncertain') }
   }
   async function deniedControl(caller,source,action) {
-    if(!asContext(caller)||caller.subjectId===null||!valid(source))return
+    if(!asContext(caller)||caller.subjectId===null||!valid(source)||![...definitions.values()].some(d=>d.source===source))return
     try { await tx(caller.tenantId,db=>control(db,caller,source,action+'.denied')) } catch { /* denial remains a denial; unavailable control custody cannot be asserted */ }
   }
   async function authorised(event,source,action,purpose,resource) {
@@ -258,7 +258,7 @@ export function createAudit(options) {
     })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
   }
   const lifecycle=createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})
-  const advanced=createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal:lifecycle.verifyJournal,append:lifecycle.append,record:lifecycle.record,options,summarise})
+  const advanced=createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal:lifecycle.verifyJournal,append:lifecycle.append,record:lifecycle.record,options,summarise,submit,resolveProducer})
   const {append,verifyJournal,...publicLifecycle}=lifecycle
   return Object.freeze({submit,query,verify,attest,exportEvidence,catalogue,detail,...publicLifecycle,...advanced})
 }
