@@ -1,6 +1,6 @@
 # Audit consumer contract
 
-Development candidate, not accepted or released. Native durable custody and lifecycle candidate.
+Development candidate, not accepted or released. Node development baseline 26.14.0, pnpm 12.25.1, TypeScript 6.0.3. `pnpm typecheck` validates the exported declarations and minimal TypeScript consumer; `pnpm build` validates exported files and runtime JavaScript syntax (no generated runtime). The host compiles the optional Vue component. Native durable custody and lifecycle candidate.
 
 ## Install
 
@@ -77,7 +77,7 @@ audit.submit: trusted producer submission to its registered stream. audit.query:
 
 ## Screens
 
-None in this candidate. No browser storage or HTTP routes.
+Optional `@nuxt-layers/audit/operator` is a host-mounted Vue SFC, no auto-registration or Nuxt runtime dependency. Pass authorised `sources: {id,label}[]`, opaque `purpose`, `invoke(request): Promise<OperatorResult>`, optional locale/timeZone and messages overrides (`@nuxt-layers/audit/operator-messages` exports auditMessages). Set allowCommands=true only for an authorised administration audience; server permissions and approval remain mandatory regardless. Overview, timeline/provenance, integrity/coverage/witness, definition inventory, review, exports/attestations and governed controls. The host owns route/menu placement, Vue runtime, authentication, theme, CSRF, no-store and no-framing headers. Use Theme Manager public presentation CSS and scan the installed Audit presentation source in the host Tailwind build. Without Theme Manager, no competing style is applied. No browser storage. `@nuxt-layers/audit/operator-server` exports createAuditOperator({audit,allow}); allow(event,{operation,input,mode}) must independently bind the authenticated audience, source, purpose, operation and request security; true alone does not replace the core decision. The returned handler accepts typed OperatorRequest and returns OperatorResult; host maps to an authenticated HTTP endpoint and calls via its typed callback. Limit request body and never expose submit or worker adapters through this bridge. No routes are registered; omit the component and bridge for fully headless use.
 
 ## Headless surface
 

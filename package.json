@@ -23,6 +23,12 @@
     "./relay": {
       "types": "./src/relay.d.ts",
       "import": "./src/relay.js"
+    },
+    "./operator": "./presentation/AuditOperator.vue",
+    "./operator-messages": "./presentation/messages.js",
+    "./operator-server": {
+      "types": "./src/operator-server.d.ts",
+      "import": "./src/operator-server.js"
     }
   },
   "files": [
@@ -30,9 +36,16 @@
     "migrations",
     "CONTRACT.md",
     "infrastructure-requirements.json",
-    "STORAGE-REGISTER.md"
+    "STORAGE-REGISTER.md",
+    "presentation"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "test:composition": "node --test test/composition.test.js"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
   }
 }
