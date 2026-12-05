@@ -16,11 +16,12 @@ const asContext = c => c && valid(c.tenantId) && (c.subjectId === null || valid(
 const streamResource = (tenantId,source) => ({tenantId,type:'audit.stream',id:source})
 const inputValid = e => exact(e,recordKeys) && valid(e.sourceEventId) && valid(e.type) && Number.isSafeInteger(e.version) && e.version > 0 && valid(e.targetType) && valid(e.targetId) && outcomes.has(e.outcome) && instant(e.occurrenceTime) && instant(e.observationTime) && (!own(e,'correlation') || valid(e.correlation)) && (!own(e,'sourceSequence') || Number.isSafeInteger(e.sourceSequence) && e.sourceSequence > 0)
 const projection = (p,e,d) => [p.tenantId,p.source,p.subjectId,p.actorKind,p.assuranceRef ?? null,e.sourceEventId,e.type,e.version,e.targetType,e.targetId,e.outcome,e.occurrenceTime,e.observationTime,e.correlation ?? null,e.sourceSequence ?? null,d.policyRevision,d.retentionClass,d.captureTier]
+const summarise = r => ({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,...(r.assertion===null?{disposition:'disposed'}:{disposition:'retained',type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17],receiptTimeQuality:r.assertion[21]??'unknown'})})
 const hashRow = (previous, sequence, evidenceId, receivedAt, assertion) => digest([previous,sequence,evidenceId,receivedAt,assertion])
 
 export function createAudit(options) {
-  if (!options || typeof options.pool?.connect !== 'function' || typeof options.resolveCaller !== 'function' || typeof options.resolveProducer !== 'function' || typeof options.decide !== 'function' || !Array.isArray(options.definitions)) throw new TypeError('AUDIT_INVALID_COMPOSITION')
-  const {pool,resolveCaller,resolveProducer,decide} = options
+  if (!options || typeof options.pool?.connect !== 'function' || typeof options.resolveCaller !== 'function' || typeof options.resolveProducer !== 'function' || typeof options.decide !== 'function' || typeof options.admit !== 'function' || !Array.isArray(options.definitions)) throw new TypeError('AUDIT_INVALID_COMPOSITION')
+  const {pool,resolveCaller,resolveProducer,decide,admit} = options
   const now = options.now ?? (() => new Date())
   const definitions = new Map()
   for (const d of options.definitions) {
@@ -56,26 +57,35 @@ export function createAudit(options) {
     const d = definitions.get(JSON.stringify([producer.source,e.type,e.version]))
     if (!d) return failure('AUDIT_UNSUPPORTED_DEFINITION')
     if (!await permitted(p,'audit.submit',streamResource(producer.tenantId,producer.source))) return failure('AUDIT_DENIED')
-    const assertion = projection(producer,e,d)
-    const fingerprint = digest(assertion)
+    const original = projection(producer,e,d)
+    const fingerprint = digest(original)
     try {
       return await tx(producer.tenantId,async db => {
         const scope = [producer.tenantId,producer.source]
         await db.query('INSERT INTO audit.streams (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
         const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]
-        const previous = (await db.query('SELECT evidence_id,received_at,fingerprint FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_event_id=$3',[...scope,e.sourceEventId])).rows[0]
-        if (previous) return previous.fingerprint === fingerprint ? {status:'accepted',code:'AUDIT_DUPLICATE',evidenceId:previous.evidence_id,receivedAt:previous.received_at,duplicate:true} : failure('AUDIT_IDEMPOTENCY_CONFLICT')
+        const previous = (await db.query('SELECT evidence_id,received_at,fingerprint,assertion IS NULL AS disposed FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_event_id=$3',[...scope,e.sourceEventId])).rows[0]
+        if (previous) return previous.fingerprint === fingerprint ? {status:'accepted',code:'AUDIT_DUPLICATE',evidenceId:previous.evidence_id,receivedAt:previous.received_at,duplicate:true,disposition:previous.disposed?'disposed':'retained'} : failure('AUDIT_IDEMPOTENCY_CONFLICT')
         if (e.sourceSequence !== undefined) {
           const duplicateSequence = await db.query('SELECT 1 FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_sequence=$3',[...scope,e.sourceSequence])
           if (duplicateSequence.rows.length) return failure('AUDIT_SEQUENCE_CONFLICT')
         }
         const sequence = Number(head.head_sequence) + 1
         if (!Number.isSafeInteger(sequence)) throw new Error('AUDIT_SEQUENCE_EXHAUSTED')
-        const evidenceId = randomUUID(), receivedAt = now().toISOString()
+        let reading, policy
+        try {
+          reading=options.readTime ? await options.readTime() : {time:now().toISOString(),quality:'unknown'}
+          if(!instant(reading?.time)||!['qualified','degraded','unknown'].includes(reading.quality)||reading.quality==='qualified'&&!valid(reading.reference)||reading.reference!=null&&!valid(reading.reference))return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
+          policy=await admit({producer:Object.freeze({...producer,assurance:p.assurance}),definition:d,assertion:e,receiptTime:reading.time})
+        } catch { return failure('AUDIT_POLICY_UNAVAILABLE','unavailable') }
+        if(policy?.allowed!==true||!valid(policy.reference)||!valid(policy.region)||!instant(policy.retainUntil)||policy.retainUntil<=reading.time||typeof policy.requireQualifiedTime!=='boolean')return failure('AUDIT_POLICY_REQUIRED')
+        if(policy.requireQualifiedTime&&reading.quality!=='qualified')return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
+        const assertion=[...original,policy.reference,policy.retainUntil,policy.region,reading.quality,reading.reference??null]
+        const evidenceId = randomUUID(), receivedAt = reading.time
         const hash = hashRow(head.head_hash,sequence,evidenceId,receivedAt,assertion)
         await db.query('INSERT INTO audit.evidence (tenant_id,source,sequence,evidence_id,source_event_id,source_sequence,received_at,assertion,fingerprint,previous_hash,record_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)',[...scope,sequence,evidenceId,e.sourceEventId,e.sourceSequence ?? null,receivedAt,JSON.stringify(assertion),fingerprint,head.head_hash,hash])
         await db.query('UPDATE audit.streams SET head_sequence=$3,head_hash=$4 WHERE tenant_id=$1 AND source=$2',[...scope,sequence,hash])
-        return {status:'accepted',code:'AUDIT_ACCEPTED',evidenceId,receivedAt,duplicate:false}
+        return {status:'accepted',code:'AUDIT_ACCEPTED',evidenceId,receivedAt,duplicate:false,disposition:'retained'}
       })
     } catch { return failure('AUDIT_CUSTODY_UNCERTAIN','uncertain') }
   }
@@ -124,7 +134,7 @@ export function createAudit(options) {
       return await tx(caller.tenantId,async db => {
         await control(db,caller,source,'audit.query')
         const rows = (await db.query('SELECT sequence,evidence_id,received_at,assertion FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[caller.tenantId,source,after,limit+1])).rows
-        const page = rows.slice(0,limit).map(r => ({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17]}))
+        const page = rows.slice(0,limit).map(r => summarise(r))
         return {status:'ok',records:page,next:rows.length>limit?page.at(-1).sequence:null,disclosure:'minimised'}
       })
     } catch { return failure('AUDIT_UNAVAILABLE','unavailable') }
@@ -132,7 +142,7 @@ export function createAudit(options) {
   async function verifyEvidence(db,scope) {
     const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
     if (!head) return {status:'unknown',coverage:'unknown',reason:'no-stream'}
-    let seq=0, hash=genesis
+    let seq=0, hash=genesis, disposed=0
     const maximum=100000
     if (Number(head.head_sequence)>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
     for (;;) {
@@ -140,12 +150,17 @@ export function createAudit(options) {
       if (!rows.length) break
       for (const row of rows) {
         const a=row.assertion, next=seq+1
-        if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
+        if(a===null){
+          const disposition=(await db.query("SELECT 1 FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='dispose' AND body->>0=$3",[...scope,row.evidence_id])).rows.length
+          if(!disposition||Number(row.sequence)!==next||row.previous_hash!==hash)return {status:'failed',coverage:'unknown',checked:seq}
+          seq=next;hash=row.record_hash;disposed++;continue
+        }
+        if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
         seq=next; hash=row.record_hash
         if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
       }
     }
-    return {status:seq===Number(head.head_sequence)&&hash===head.head_hash?'verified':'failed',coverage:'unknown',checked:seq,headHash:hash,assurance:'database-local-chain-only'}
+    return {status:seq===Number(head.head_sequence)&&hash===head.head_hash?(disposed?'incomplete':'verified'):'failed',coverage:'unknown',checked:seq,disposed,headHash:hash,assurance:'database-local-chain-only'}
   }
   async function verify(event,source) {
     const caller=await authorised(event,source,'audit.verify')
@@ -182,7 +197,7 @@ export function createAudit(options) {
       const scope=[caller.tenantId,source]
       const head=(await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
       const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,record_hash FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[...scope,after,limit+1])).rows
-      const records=rows.slice(0,limit).map(r=>({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17],recordHash:r.record_hash}))
+      const records=rows.slice(0,limit).map(r=>({...summarise(r),recordHash:r.record_hash}))
       const manifest={schemaVersion:1,source,purpose,recordedAt:now().toISOString(),after,cutoff:Number(head?.head_sequence??0),headHash:head?.head_hash??null,next:rows.length>limit?records.at(-1).sequence:null,disclosure:'minimised',limitation:'unsigned redacted projection; hashes do not independently prove underlying assertions or source truth'}
       return {status:'ok',manifest,records,digest:digest([manifest,records])}
     })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}

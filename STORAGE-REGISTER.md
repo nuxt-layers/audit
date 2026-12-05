@@ -5,3 +5,5 @@ No browser storage, cookies or client-side persistence. PostgreSQL schema audit 
 Lifecycle journal and journal_heads store scoped append-only review, source checkpoint, preservation and approval references with local integrity commitments. No arbitrary free-text notes or external transfer. RLS uses transaction-local tenant context; holds do not authorise indefinite retention. Disposal is not yet implemented.
 
 control_heads/control_chain record protected access, export, verification and attestation events with a local hash chain; attestations retain scoped verification statements and hashes. The original control_events table is retained as legacy unverified history; no new writes. No deletion or external transfer is enabled.
+
+New assertions retain the approved retention deadline, policy and region references and qualified/unknown receipt-time provenance. Controlled disposal removes assertion content atomically with a journal entry, retaining residual scoped receipt and source identifiers, time, sequence and cryptographic commitments only when separately approved. No backup erasure or automatic expiry is claimed.

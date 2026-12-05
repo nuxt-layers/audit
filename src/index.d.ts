@@ -1,7 +1,7 @@
 export type Caller = {tenantId:string; subjectId:string|null; assurance:unknown}
 export type Producer = Caller & {source:string; actorKind:'human'|'service'|'delegated'|'automated'|'anonymous'|'unknown'; assuranceRef?:string}
 export type Resource = {tenantId:string; type:'audit.stream'; id:string}
-export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'
+export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'
 export type CaptureTier = 'standard'|'controlled'|'critical'
 export type Outcome = 'attempted'|'denied'|'authorised'|'committed'|'failed'|'compensated'|'reversed'|'cancelled'|'unconfirmed'|'pending'
 export type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier}
@@ -13,15 +13,17 @@ export interface Options<E> {
  resolveProducer(event:E):Producer|null|Promise<Producer|null>
  decide(caller:Caller,action:Action,resource:Resource):{allowed:boolean;reason:string}|Promise<{allowed:boolean;reason:string}>
  definitions:readonly Definition[]
+ admit(input:{producer:Producer;definition:Definition;assertion:Assertion;receiptTime:string}):{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}|Promise<{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}>
+ readTime?:()=>{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}|Promise<{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}>
  now?:()=>Date
- approveLifecycle?:(input:{event:E;caller:Caller;source:string;request:LifecycleRequest})=>Promise<{allowed:boolean;reference:string}>|{allowed:boolean;reference:string}
+ approveLifecycle?:(input:{event:E;caller:Caller;source:string;request:LifecycleRequest})=>Promise<{allowed:boolean;reference:string;eligibleAt?:string;dispositionReference?:string;residualMetadataAllowed?:boolean}>|{allowed:boolean;reference:string;eligibleAt?:string;dispositionReference?:string;residualMetadataAllowed?:boolean}
 }
 export type Failure = {status:'rejected'|'uncertain'|'unavailable';code:string}
-export type Receipt = Failure | {status:'accepted';code:'AUDIT_ACCEPTED'|'AUDIT_DUPLICATE';evidenceId:string;receivedAt:string;duplicate:boolean}
+export type Receipt = Failure | {status:'accepted';code:'AUDIT_ACCEPTED'|'AUDIT_DUPLICATE';evidenceId:string;receivedAt:string;duplicate:boolean;disposition:'retained'|'disposed'}
 export type Query = {source:string;after?:number;limit?:number}
-export type EvidenceSummary = {sequence:number;evidenceId:string;receivedAt:string;type:string;version:number;outcome:Outcome;occurrenceTime:string;captureTier:CaptureTier}
+export type EvidenceSummary = {sequence:number;evidenceId:string;receivedAt:string} & ({disposition:'disposed'}|{disposition:'retained';type:string;version:number;outcome:Outcome;occurrenceTime:string;captureTier:CaptureTier;receiptTimeQuality:'qualified'|'degraded'|'unknown'})
 export type QueryResult = Failure | {status:'ok';records:EvidenceSummary[];next:number|null;disclosure:'minimised'}
-export type Verification = Failure | {status:'verified'|'failed'|'unknown';coverage:'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
+export type Verification = Failure | {status:'verified'|'failed'|'unknown'|'incomplete';disposed?:number;coverage:'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
 export interface Audit<E> {
  submit(event:E,input:Assertion):Promise<Receipt>
  query(event:E,request:Query):Promise<QueryResult>
@@ -35,7 +37,7 @@ export interface Audit<E> {
 }
 export function createAudit<E>(options:Options<E>):Audit<E>
 
-export type LifecycleRequest = {source:string;requestId:string;reason:string} & ({kind:'checkpoint';first:number;last:number;reference?:never}|{kind:'annotation'|'dispute'|'finding'|'hold'|'release';reference:string;first?:never;last?:never})
+export type LifecycleRequest = {source:string;requestId:string;reason:string} & ({kind:'checkpoint';first:number;last:number;reference?:never}|{kind:'annotation'|'dispute'|'finding'|'hold'|'release'|'dispose';reference:string;first?:never;last?:never})
 export type LifecycleReceipt = Failure | {status:'accepted';entryId:string;recordedAt:string;duplicate:boolean}
 export type ReviewResult = Failure | {status:'ok';records:{sequence:number;entryId:string;kind:LifecycleRequest['kind'];body:(string|number|null)[];recordedAt:string}[];next:number|null}
 export type JournalVerification = {status:'verified'|'failed'|'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}

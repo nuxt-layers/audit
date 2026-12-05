@@ -6,6 +6,7 @@ const opts = {
  pool:{async connect(){throw new Error('unavailable')}},
  resolveCaller:()=>({tenantId:'t1',subjectId:'s1',assurance:null}),
  resolveProducer:()=>({tenantId:'t1',subjectId:'s1',assurance:null,source:'orders',actorKind:'human'}),
+ admit:()=>({allowed:true,reference:'policy',region:'test',retainUntil:'2099-01-01T00:00:00.000Z',requireQualifiedTime:false}),
  decide:()=>({allowed:true,reason:'fixture'}),
  definitions:[{source:'orders',type:'order.changed',version:1,policyRevision:'p1',retentionClass:'r1',captureTier:'critical'}]
 }

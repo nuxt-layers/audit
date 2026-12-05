@@ -7,7 +7,7 @@
   "engines": {
     "node": ">=26.13.0"
   },
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.25.1",
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
@@ -15,7 +15,8 @@
     },
     "./migrations/001-initial.sql": "./migrations/001-initial.sql",
     "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql",
-    "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql"
+    "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql",
+    "./migrations/004-governed-disposition.sql": "./migrations/004-governed-disposition.sql"
   },
   "files": [
     "src",
