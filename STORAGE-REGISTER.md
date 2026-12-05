@@ -3,3 +3,5 @@
 No browser storage, cookies or client-side persistence. PostgreSQL schema audit owns streams (head metadata), evidence (minimised assertions and receipt/integrity fields) and control_events (protected read/verification history). Tenant/source scope required. Host owns database credentials and backups. No automatic expiry or disposal in this candidate; production retention and preservation controls remain outstanding. No external data transfer.
 
 Lifecycle journal and journal_heads store scoped append-only review, source checkpoint, preservation and approval references with local integrity commitments. No arbitrary free-text notes or external transfer. RLS uses transaction-local tenant context; holds do not authorise indefinite retention. Disposal is not yet implemented.
+
+control_heads/control_chain record protected access, export, verification and attestation events with a local hash chain; attestations retain scoped verification statements and hashes. The original control_events table is retained as legacy unverified history; no new writes. No deletion or external transfer is enabled.

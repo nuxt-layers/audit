@@ -83,13 +83,37 @@ export function createAudit(options) {
     if (!valid(source)) return null
     try {
       const caller = await resolveCaller(event)
-      if (!asContext(caller) || !await permitted(caller,action,streamResource(caller.tenantId,source))) return null
-      return {tenantId:caller.tenantId,subjectId:caller.subjectId}
+      if (!asContext(caller) || caller.subjectId === null || !await permitted(caller,action,streamResource(caller.tenantId,source))) return null
+      return Object.freeze({tenantId:caller.tenantId,subjectId:caller.subjectId,assurance:caller.assurance})
     } catch { return null }
   }
   async function control(db,caller,source,action) {
-    // Separate append-only control journal; internal writes never call public intake recursively.
-    await db.query('INSERT INTO audit.control_events (id,tenant_id,source,subject_id,action,recorded_at) VALUES ($1,$2,$3,$4,$5,$6)',[randomUUID(),caller.tenantId,source,caller.subjectId,action,now().toISOString()])
+    const scope=[caller.tenantId,source]
+    await db.query('INSERT INTO audit.control_heads (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
+    const head=(await db.query('SELECT sequence,hash FROM audit.control_heads WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]
+    const sequence=Number(head.sequence)+1
+    if(!Number.isSafeInteger(sequence))throw new Error('AUDIT_CONTROL_EXHAUSTED')
+    const id=randomUUID(),recordedAt=now().toISOString()
+    const hash=digest([head.hash,sequence,id,caller.subjectId,action,recordedAt])
+    await db.query('INSERT INTO audit.control_chain (tenant_id,source,sequence,id,subject_id,action,recorded_at,previous_hash,hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',[...scope,sequence,id,caller.subjectId,action,recordedAt,head.hash,hash])
+    await db.query('UPDATE audit.control_heads SET sequence=$3,hash=$4 WHERE tenant_id=$1 AND source=$2',[...scope,sequence,hash])
+  }
+  async function verifyControls(db,scope) {
+    const head=(await db.query('SELECT sequence,hash FROM audit.control_heads WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
+    if(!head)return {status:'unknown',reason:'no-control-chain'}
+    if(Number(head.sequence)>100000)return {status:'unknown',reason:'verification-bound'}
+    let seq=0,hash=genesis
+    for(;;){
+      const rows=(await db.query('SELECT sequence,id,subject_id,action,recorded_at,previous_hash,hash FROM audit.control_chain WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT 500',[...scope,seq])).rows
+      if(!rows.length)break
+      for(const r of rows){
+        const next=seq+1
+        if(Number(r.sequence)!==next||r.previous_hash!==hash||r.hash!==digest([hash,next,r.id,r.subject_id,r.action,r.recorded_at]))return {status:'failed',checked:seq}
+        seq=next;hash=r.hash
+        if(seq>100000)return {status:'unknown',reason:'verification-bound'}
+      }
+    }
+    return {status:seq===Number(head.sequence)&&hash===head.hash?'verified':'failed',checked:seq,headHash:hash,assurance:'database-local-chain-only'}
   }
   async function query(event,request) {
     if (!exact(request,['source','after','limit']) || !valid(request.source) || !Number.isSafeInteger(request.after ?? 0) || (request.after ?? 0)<0 || !Number.isSafeInteger(request.limit ?? 100) || (request.limit ?? 100)<1 || (request.limit ?? 100)>500) return failure('AUDIT_INVALID_QUERY')
@@ -105,31 +129,63 @@ export function createAudit(options) {
       })
     } catch { return failure('AUDIT_UNAVAILABLE','unavailable') }
   }
-  async function verify(event,source) {
-    const caller = await authorised(event,source,'audit.verify')
-    if (!caller) return failure('AUDIT_DENIED')
-    try {
-      return await tx(caller.tenantId,async db => {
-        await control(db,caller,source,'audit.verify')
-        const scope = [caller.tenantId,source]
-        const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
-        if (!head) return {status:'unknown',coverage:'unknown',reason:'no-stream'}
-        let seq=0, hash=genesis
-        const maximum=100000
-        if (Number(head.head_sequence)>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
-        for (;;) {
-          const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,fingerprint,previous_hash,record_hash,source_event_id,source_sequence FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT 500',[...scope,seq])).rows
-          if (!rows.length) break
-          for (const row of rows) {
-            const a=row.assertion, next=seq+1
-            if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
-            seq=next; hash=row.record_hash
-            if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
-          }
-        }
-        return {status:seq===Number(head.head_sequence)&&hash===head.head_hash?'verified':'failed',coverage:'unknown',checked:seq,headHash:hash,assurance:'database-local-chain-only'}
-      })
-    } catch { return {status:'unknown',coverage:'unknown',reason:'unavailable'} }
+  async function verifyEvidence(db,scope) {
+    const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
+    if (!head) return {status:'unknown',coverage:'unknown',reason:'no-stream'}
+    let seq=0, hash=genesis
+    const maximum=100000
+    if (Number(head.head_sequence)>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
+    for (;;) {
+      const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,fingerprint,previous_hash,record_hash,source_event_id,source_sequence FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT 500',[...scope,seq])).rows
+      if (!rows.length) break
+      for (const row of rows) {
+        const a=row.assertion, next=seq+1
+        if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
+        seq=next; hash=row.record_hash
+        if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
+      }
+    }
+    return {status:seq===Number(head.head_sequence)&&hash===head.head_hash?'verified':'failed',coverage:'unknown',checked:seq,headHash:hash,assurance:'database-local-chain-only'}
   }
-  return Object.freeze({submit,query,verify,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
+  async function verify(event,source) {
+    const caller=await authorised(event,source,'audit.verify')
+    if(!caller)return failure('AUDIT_DENIED')
+    try{return await tx(caller.tenantId,async db=>{
+      await control(db,caller,source,'audit.verify')
+      return verifyEvidence(db,[caller.tenantId,source])
+    })}catch{return {status:'unknown',coverage:'unknown',reason:'unavailable'}}
+  }
+  async function attest(event,request) {
+    if(!exact(request,['source','purpose'])||!valid(request.source)||!valid(request.purpose))return failure('AUDIT_INVALID_QUERY')
+    const {source,purpose}=request
+    const caller=await authorised(event,source,'audit.attest')
+    if(!caller)return failure('AUDIT_DENIED')
+    try{return await tx(caller.tenantId,async db=>{
+      await control(db,caller,source,'audit.attest')
+      const scope=[caller.tenantId,source]
+      const evidence=await verifyEvidence(db,scope)
+      const controls=await verifyControls(db,scope)
+      const id=randomUUID(),recordedAt=now().toISOString()
+      const statement={id,source,purpose,recordedAt,evidence,controls,assurance:'database-local-chain-only',limitations:['no independent witness','no claim of source truth or complete emission','no qualified time claim','lifecycle journal separately verified by coverage']}
+      const hash=digest(statement)
+      await db.query('INSERT INTO audit.attestations (tenant_id,source,id,subject_id,statement,hash) VALUES ($1,$2,$3,$4,$5::jsonb,$6)',[...scope,id,caller.subjectId,JSON.stringify(statement),hash])
+      return {status:'recorded',statement,hash}
+    })}catch{return failure('AUDIT_CONTROL_UNCERTAIN','uncertain')}
+  }
+  async function exportEvidence(event,request) {
+    if(!exact(request,['source','purpose','after','limit'])||!valid(request.source)||!valid(request.purpose)||!Number.isSafeInteger(request.after??0)||(request.after??0)<0||!Number.isSafeInteger(request.limit??100)||(request.limit??100)<1||(request.limit??100)>500)return failure('AUDIT_INVALID_QUERY')
+    const {source,purpose,after=0,limit=100}=request
+    const caller=await authorised(event,source,'audit.export')
+    if(!caller)return failure('AUDIT_DENIED')
+    try{return await tx(caller.tenantId,async db=>{
+      await control(db,caller,source,'audit.export')
+      const scope=[caller.tenantId,source]
+      const head=(await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
+      const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,record_hash FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[...scope,after,limit+1])).rows
+      const records=rows.slice(0,limit).map(r=>({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17],recordHash:r.record_hash}))
+      const manifest={schemaVersion:1,source,purpose,recordedAt:now().toISOString(),after,cutoff:Number(head?.head_sequence??0),headHash:head?.head_hash??null,next:rows.length>limit?records.at(-1).sequence:null,disclosure:'minimised',limitation:'unsigned redacted projection; hashes do not independently prove underlying assertions or source truth'}
+      return {status:'ok',manifest,records,digest:digest([manifest,records])}
+    })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
+  }
+  return Object.freeze({submit,query,verify,attest,exportEvidence,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
 }

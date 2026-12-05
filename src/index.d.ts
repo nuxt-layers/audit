@@ -1,7 +1,7 @@
 export type Caller = {tenantId:string; subjectId:string|null; assurance:unknown}
 export type Producer = Caller & {source:string; actorKind:'human'|'service'|'delegated'|'automated'|'anonymous'|'unknown'; assuranceRef?:string}
 export type Resource = {tenantId:string; type:'audit.stream'; id:string}
-export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'
+export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'
 export type CaptureTier = 'standard'|'controlled'|'critical'
 export type Outcome = 'attempted'|'denied'|'authorised'|'committed'|'failed'|'compensated'|'reversed'|'cancelled'|'unconfirmed'|'pending'
 export type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier}
@@ -30,6 +30,8 @@ export interface Audit<E> {
  review(event:E,request:Query):Promise<ReviewResult>
  coverage(event:E,source:string):Promise<CoverageResult>
  health(event:E,source:string):Promise<HealthResult>
+ attest(event:E,request:{source:string;purpose:string}):Promise<AttestationResult>
+ exportEvidence(event:E,request:Query&{purpose:string}):Promise<ExportResult>
 }
 export function createAudit<E>(options:Options<E>):Audit<E>
 
@@ -39,3 +41,6 @@ export type ReviewResult = Failure | {status:'ok';records:{sequence:number;entry
 export type JournalVerification = {status:'verified'|'failed'|'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
 export type CoverageResult = Failure | {status:'unknown';reason:string;journal?:JournalVerification} | {status:'covered'|'incomplete';checkpointId:string;first:number;last:number;gaps:{first:number;last:number}[];journal:JournalVerification;limitation:string}
 export type HealthResult = Failure | {status:'observed';accepted:number;activeHolds:number;definitions:number;integrity:'not-checked';coverage:'not-checked'}
+
+export type AttestationResult = Failure | {status:'recorded';statement:{id:string;source:string;purpose:string;recordedAt:string;evidence:Verification;controls:JournalVerification;assurance:'database-local-chain-only';limitations:string[]};hash:string}
+export type ExportResult = Failure | {status:'ok';manifest:{schemaVersion:1;source:string;purpose:string;recordedAt:string;after:number;cutoff:number;headHash:string|null;next:number|null;disclosure:'minimised';limitation:string};records:(EvidenceSummary&{recordHash:string})[];digest:string}

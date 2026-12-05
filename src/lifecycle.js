@@ -60,7 +60,7 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
     const caller=await authorised(event,source,'audit.review.read')
     if(!caller)return fail('AUDIT_DENIED')
     try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.query')
+      await control(db,caller,source,'audit.review.read')
       const rows=(await db.query('SELECT sequence,entry_id,kind,body,recorded_at FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[caller.tenantId,source,after,limit+1])).rows
       const records=rows.slice(0,limit).map(r=>({sequence:Number(r.sequence),entryId:r.entry_id,kind:r.kind,body:r.body,recordedAt:r.recorded_at}))
       return {status:'ok',records,next:rows.length>limit?records.at(-1).sequence:null}
@@ -87,7 +87,7 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
     const caller=await authorised(event,source,'audit.coverage')
     if(!caller)return fail('AUDIT_DENIED')
     try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.verify')
+      await control(db,caller,source,'audit.coverage')
       const scope=[caller.tenantId,source]
       const journal=await verifyJournal(db,scope)
       if(journal.status!=='verified')return {status:'unknown',journal,reason:'checkpoint-unverified'}
@@ -107,7 +107,7 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
     const caller=await authorised(event,source,'audit.health')
     if(!caller)return fail('AUDIT_DENIED')
     try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.query')
+      await control(db,caller,source,'audit.health')
       const scope=[caller.tenantId,source]
       const head=(await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2',scope)).rows[0]
       const holds=(await db.query("SELECT count(*)::text AS count FROM audit.journal h WHERE h.tenant_id=$1 AND h.source=$2 AND h.kind='hold' AND NOT EXISTS (SELECT 1 FROM audit.journal r WHERE r.tenant_id=h.tenant_id AND r.source=h.source AND r.kind='release' AND r.body->>0=h.entry_id::text)",scope)).rows[0]

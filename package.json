@@ -14,7 +14,8 @@
       "import": "./src/index.js"
     },
     "./migrations/001-initial.sql": "./migrations/001-initial.sql",
-    "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql"
+    "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql",
+    "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql"
   },
   "files": [
     "src",
