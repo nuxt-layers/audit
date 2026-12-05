@@ -11,7 +11,7 @@ const usable=x=>x.status==='verified'||x.status==='incomplete'
 const scopeRequest=r=>valid(r?.source)&&valid(r?.purpose)
 const proofShape=p=>p&&valid(p.reference)&&sha(p.digest)&&instant(p.observedAt)
 
-export function createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal,append,record,options,summarise,submit,resolveProducer}){
+export function createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal,append,record,options,summarise,importSubmit,resolveProducer}){
   async function qualifiedTime(){
     try{const r=await options.readTime?.();return r?.quality==='qualified'&&instant(r.time)&&valid(r.reference)?r:null}catch{return null}
   }
@@ -61,7 +61,7 @@ export function createAdvanced({tx,authorised,control,now,definitions,required,v
     let rows
     try{rows=await tx(caller.tenantId,async db=>{
       await control(db,caller,source,'audit.retention.run')
-      return (await db.query("SELECT sequence,evidence_id FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 AND assertion IS NOT NULL AND jsonb_array_length(assertion) IN (23,26) AND assertion->>19<=$4 ORDER BY sequence LIMIT $5",[caller.tenantId,source,after,time.time,limit+1])).rows
+      return (await db.query("SELECT sequence,evidence_id FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 AND assertion IS NOT NULL AND jsonb_array_length(assertion) IN (23,26,30) AND assertion->>19<=$4 ORDER BY sequence LIMIT $5",[caller.tenantId,source,after,time.time,limit+1])).rows
     })}catch{return fail('AUDIT_UNAVAILABLE','unavailable')}
     const results=[]
     for(const row of rows.slice(0,limit)){
@@ -189,13 +189,20 @@ export function createAdvanced({tx,authorised,control,now,definitions,required,v
     try{
       const matched=await tx(caller.tenantId,async db=>{
         await control(db,caller,r.source,'audit.import')
+        await db.query('INSERT INTO audit.streams (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
+        await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)
+        const existing=(await db.query('SELECT 1 FROM audit.import_links WHERE tenant_id=$1 AND source=$2 AND request_id=$3',[...scope,r.requestId])).rows.length
+        if(!existing){
+          const native=(await db.query('SELECT 1 FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_event_id=$3',[...scope,a.sourceEventId])).rows.length
+          if(native)return false
+        }
         await db.query('INSERT INTO audit.import_links (tenant_id,source,request_id,package_digest,provider,external_reference,source_event_id) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING',[...scope,...link])
         const row=(await db.query('SELECT package_digest,provider,external_reference,source_event_id FROM audit.import_links WHERE tenant_id=$1 AND source=$2 AND request_id=$3',[...scope,r.requestId])).rows[0]
         return row?.package_digest===r.packageDigest&&row.provider===r.provider&&row.external_reference===r.reference&&row.source_event_id===a.sourceEventId
       })
       if(!matched)return fail('AUDIT_IDEMPOTENCY_CONFLICT')
     }catch{return fail('AUDIT_CONTROL_UNCERTAIN','uncertain')}
-    const local=await submit(event,a)
+    const local=await importSubmit(event,a,{tenantId:caller.tenantId,source:r.source,provider:r.provider,reference:r.reference,packageDigest:r.packageDigest,requestId:r.requestId})
     return {status:'import-observed',externalReceipt:receipt,localReceipt:local,classification:'external-assertion',authority:'unchanged'}
   }
   async function exchanges(event,r){

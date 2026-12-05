@@ -20,7 +20,7 @@ const resourceOf = (tenantId,source,targetType,targetId,purpose) => ({tenantId,t
 const streamResource = (tenantId,source) => ({tenantId,type:'audit.stream',id:source})
 const inputValid = e => exact(e,recordKeys) && valid(e.sourceEventId) && valid(e.type) && Number.isSafeInteger(e.version) && e.version > 0 && valid(e.targetType) && valid(e.targetId) && outcomes.has(e.outcome) && instant(e.occurrenceTime) && instant(e.observationTime) && (!own(e,'correlation') || valid(e.correlation)) && (!own(e,'sourceSequence') || Number.isSafeInteger(e.sourceSequence) && e.sourceSequence > 0)
 const projection = (p,e,d) => [p.tenantId,p.source,p.subjectId,p.actorKind,p.assuranceRef ?? null,e.sourceEventId,e.type,e.version,e.targetType,e.targetId,e.outcome,e.occurrenceTime,e.observationTime,e.correlation ?? null,e.sourceSequence ?? null,d.policyRevision,d.retentionClass,d.captureTier]
-const summarise = r => ({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,...(r.assertion===null?{disposition:'disposed'}:{disposition:'retained',type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17],receiptTimeQuality:r.assertion[21]??'unknown'})})
+const summarise = r => ({sequence:Number(r.sequence),evidenceId:r.evidence_id,receivedAt:r.received_at,...(r.assertion===null?{disposition:'disposed'}:{disposition:'retained',type:r.assertion[6],version:r.assertion[7],outcome:r.assertion[10],occurrenceTime:r.assertion[11],captureTier:r.assertion[17],receiptTimeQuality:r.assertion[21]??'unknown',classification:r.assertion.length===30?'external-assertion':'native-assertion'})})
 const hashRow = (previous, sequence, evidenceId, receivedAt, assertion) => digest([previous,sequence,evidenceId,receivedAt,assertion])
 
 export function createAudit(options) {
@@ -57,10 +57,11 @@ export function createAudit(options) {
   async function permitted(caller,action,resource) {
     try { return asContext(caller) && (await decide(caller,action,resource))?.allowed === true } catch { return false }
   }
-  async function submit(event,input) {
+  async function submitInternal(event,input,external=null) {
     let p
     try { p = await resolveProducer(event) } catch { return failure('AUDIT_UNTRUSTED_PRODUCER') }
     if (!asContext(p) || !valid(p.source) || !['human','service','delegated','automated','anonymous','unknown'].includes(p.actorKind) || (p.assuranceRef != null && !valid(p.assuranceRef)) || (p.actorKind === 'human' && p.subjectId === null)) return failure('AUDIT_UNTRUSTED_PRODUCER')
+    if(external&&(external.tenantId!==p.tenantId||external.source!==p.source))return failure('AUDIT_EXTERNAL_ASSERTION_UNTRUSTED')
     if (!inputValid(input)) {await deniedControl(p,p.source,'audit.submit.invalid');return failure('AUDIT_INVALID_ASSERTION')}
     // Copy only validated, fixed fields before awaiting another provider.
     const e = Object.freeze(Object.fromEntries(recordKeys.filter(k => own(input,k)).map(k => [k,input[k]])))
@@ -70,14 +71,17 @@ export function createAudit(options) {
     if(!d.allowedOutcomes.includes(e.outcome)||!d.allowedActors.includes(producer.actorKind)){await deniedControl(p,p.source,'audit.submit.constraint');return failure('AUDIT_DEFINITION_CONSTRAINT')}
     if (!await permitted(p,'audit.submit',streamResource(producer.tenantId,producer.source))) {await deniedControl(p,producer.source,'audit.submit');return failure('AUDIT_DENIED')}
     const original = projection(producer,e,d)
-    const fingerprint = digest([...original,d.family,d.purpose,d.sensitivity])
+    const classification=external?[external.provider,external.reference,external.packageDigest,external.requestId]:[]
+    const fingerprint = digest([...original,d.family,d.purpose,d.sensitivity,...classification])
     try {
       return await tx(producer.tenantId,async db => {
         const scope = [producer.tenantId,producer.source]
         await db.query('INSERT INTO audit.streams (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
         const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]
+        const link=(await db.query('SELECT request_id,provider,external_reference,package_digest FROM audit.import_links WHERE tenant_id=$1 AND source=$2 AND source_event_id=$3',[...scope,e.sourceEventId])).rows[0]
+        if(external?(!link||link.request_id!==external.requestId||link.provider!==external.provider||link.external_reference!==external.reference||link.package_digest!==external.packageDigest):!!link)return failure('AUDIT_EXTERNAL_IDENTITY_CONFLICT')
         const previous = (await db.query('SELECT evidence_id,received_at,fingerprint,assertion IS NULL AS disposed FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_event_id=$3',[...scope,e.sourceEventId])).rows[0]
-        if (previous) return (previous.fingerprint === fingerprint || previous.fingerprint === digest(original)) ? {status:'accepted',code:'AUDIT_DUPLICATE',evidenceId:previous.evidence_id,receivedAt:previous.received_at,duplicate:true,disposition:previous.disposed?'disposed':'retained'} : failure('AUDIT_IDEMPOTENCY_CONFLICT')
+        if (previous) return (previous.fingerprint === fingerprint || !external&&previous.fingerprint === digest(original)) ? {status:'accepted',code:'AUDIT_DUPLICATE',evidenceId:previous.evidence_id,receivedAt:previous.received_at,duplicate:true,disposition:previous.disposed?'disposed':'retained'} : failure('AUDIT_IDEMPOTENCY_CONFLICT')
         if (e.sourceSequence !== undefined) {
           const duplicateSequence = await db.query('SELECT 1 FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND source_sequence=$3',[...scope,e.sourceSequence])
           if (duplicateSequence.rows.length) return failure('AUDIT_SEQUENCE_CONFLICT')
@@ -98,7 +102,7 @@ export function createAudit(options) {
           const effective=(await db.query("SELECT body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 AND body->>3<=$5 ORDER BY sequence DESC LIMIT 1",[...scope,e.type,String(e.version),reading.time])).rows[0]
           if(effective?.body[2]==='retire'||(!effective&&d.initiallyActive===false))return failure('AUDIT_DEFINITION_RETIRED')
         }else if(d.initiallyActive===false)return failure('AUDIT_DEFINITION_RETIRED')
-        const assertion=[...original,policy.reference,policy.retainUntil,policy.region,reading.quality,reading.reference??null,d.family,d.purpose,d.sensitivity]
+        const assertion=[...original,policy.reference,policy.retainUntil,policy.region,reading.quality,reading.reference??null,d.family,d.purpose,d.sensitivity,...classification]
         const evidenceId = randomUUID(), receivedAt = reading.time
         const hash = hashRow(head.head_hash,sequence,evidenceId,receivedAt,assertion)
         await db.query('INSERT INTO audit.evidence (tenant_id,source,sequence,evidence_id,source_event_id,source_sequence,received_at,assertion,fingerprint,previous_hash,record_hash) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)',[...scope,sequence,evidenceId,e.sourceEventId,e.sourceSequence ?? null,receivedAt,JSON.stringify(assertion),fingerprint,head.head_hash,hash])
@@ -107,6 +111,7 @@ export function createAudit(options) {
       })
     } catch { return failure('AUDIT_CUSTODY_UNCERTAIN','uncertain') }
   }
+  const submit=(event,input)=>submitInternal(event,input)
   async function deniedControl(caller,source,action) {
     if(!asContext(caller)||caller.subjectId===null||!valid(source)||![...definitions.values()].some(d=>d.source===source))return
     try { await tx(caller.tenantId,db=>control(db,caller,source,action+'.denied')) } catch { /* denial remains a denial; unavailable control custody cannot be asserted */ }
@@ -185,7 +190,7 @@ export function createAudit(options) {
           if(!disposition||Number(row.sequence)!==next||row.previous_hash!==hash)return {status:'failed',coverage:'unknown',checked:seq}
           seq=next;hash=row.record_hash;disposed++;if(seq>maximum)return {status:'unknown',coverage:'unknown',reason:'verification-bound'};continue
         }
-        if (!Array.isArray(a) || ![18,23,26].includes(a.length) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.length===26?[...a.slice(0,18),...a.slice(23,26)]:a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
+        if (!Array.isArray(a) || ![18,23,26,30].includes(a.length) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.length>=26?[...a.slice(0,18),...a.slice(23)]:a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
         seq=next; hash=row.record_hash
         if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
       }
@@ -254,11 +259,11 @@ export function createAudit(options) {
       const a=row.assertion
       const evidence={...summarise(row),recordHash:row.record_hash}
       if(a===null)return {status:'ok',evidence,provenance:null}
-      return {status:'ok',evidence,provenance:{source:a[1],subjectId:a[2],actorKind:a[3],assuranceRef:a[4],sourceEventId:a[5],targetType:a[8],targetId:a[9],observationTime:a[12],correlation:a[13],sourceSequence:a[14],policyRevision:a[15],retentionClass:a[16],retentionPolicyRef:a[18]??null,retainUntil:a[19]??null,regionRef:a[20]??null,timeReference:a[22]??null,family:a[23]??null,purpose:a[24]??null,sensitivity:a[25]??null}}
+      return {status:'ok',evidence,provenance:{source:a[1],subjectId:a[2],actorKind:a[3],assuranceRef:a[4],sourceEventId:a[5],targetType:a[8],targetId:a[9],observationTime:a[12],correlation:a[13],sourceSequence:a[14],policyRevision:a[15],retentionClass:a[16],retentionPolicyRef:a[18]??null,retainUntil:a[19]??null,regionRef:a[20]??null,timeReference:a[22]??null,family:a[23]??null,purpose:a[24]??null,sensitivity:a[25]??null,external:a.length===30?{provider:a[26],reference:a[27],packageDigest:a[28],requestId:a[29]}:null}}
     })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
   }
   const lifecycle=createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})
-  const advanced=createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal:lifecycle.verifyJournal,append:lifecycle.append,record:lifecycle.record,options,summarise,submit,resolveProducer})
+  const advanced=createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal:lifecycle.verifyJournal,append:lifecycle.append,record:lifecycle.record,options,summarise,importSubmit:submitInternal,resolveProducer})
   const {append,verifyJournal,...publicLifecycle}=lifecycle
   return Object.freeze({submit,query,verify,attest,exportEvidence,catalogue,detail,...publicLifecycle,...advanced})
 }

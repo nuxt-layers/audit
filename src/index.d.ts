@@ -25,7 +25,7 @@ export interface Options<E> {
 export type Failure = {status:'rejected'|'uncertain'|'unavailable';code:string}
 export type Receipt = Failure | {status:'accepted';code:'AUDIT_ACCEPTED'|'AUDIT_DUPLICATE';evidenceId:string;receivedAt:string;duplicate:boolean;disposition:'retained'|'disposed'}
 export type Query = {source:string;after?:number;limit?:number}
-export type EvidenceSummary = {sequence:number;evidenceId:string;receivedAt:string} & ({disposition:'disposed'}|{disposition:'retained';type:string;version:number;outcome:Outcome;occurrenceTime:string;captureTier:CaptureTier;receiptTimeQuality:'qualified'|'degraded'|'unknown'})
+export type EvidenceSummary = {sequence:number;evidenceId:string;receivedAt:string} & ({disposition:'disposed'}|{disposition:'retained';type:string;version:number;outcome:Outcome;occurrenceTime:string;captureTier:CaptureTier;receiptTimeQuality:'qualified'|'degraded'|'unknown';classification:'native-assertion'|'external-assertion'})
 export type QueryResult = Failure | {status:'ok';records:EvidenceSummary[];next:number|null;disclosure:'minimised'}
 export type Verification = Failure | {status:'verified'|'failed'|'unknown'|'incomplete';disposed?:number;coverage:'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
 export interface Audit<E> {
@@ -63,7 +63,7 @@ export type ExportResult = Failure | {status:'ok';manifest:{schemaVersion:1;sour
 
 export type EvidenceQuery = Query & {purpose:string;type?:string;outcome?:Outcome;targetType?:string;targetId?:string;actorId?:string;from?:string;to?:string}
 export type CatalogueResult = Failure | {status:'ok';records:(Definition&{baseline:CaptureTier|null})[];limitation:string}
-export type DetailResult = Failure | {status:'ok';evidence:EvidenceSummary&{recordHash:string};provenance: null | {source:string;subjectId:string|null;actorKind:Producer['actorKind'];assuranceRef:string|null;sourceEventId:string;targetType:string;targetId:string;observationTime:string;correlation:string|null;sourceSequence:number|null;policyRevision:string;retentionClass:string;retentionPolicyRef:string|null;retainUntil:string|null;regionRef:string|null;timeReference:string|null;family:number|null;purpose:string|null;sensitivity:string|null}}
+export type DetailResult = Failure | {status:'ok';evidence:EvidenceSummary&{recordHash:string};provenance: null | {source:string;subjectId:string|null;actorKind:Producer['actorKind'];assuranceRef:string|null;sourceEventId:string;targetType:string;targetId:string;observationTime:string;correlation:string|null;sourceSequence:number|null;policyRevision:string;retentionClass:string;retentionPolicyRef:string|null;retainUntil:string|null;regionRef:string|null;timeReference:string|null;family:number|null;purpose:string|null;sensitivity:string|null;external:{provider:string;reference:string;packageDigest:string;requestId:string}|null}}
 
 export type DefinitionChange={source:string;purpose:string;requestId:string;type:string;version:number;operation:'activate'|'retire';effectiveAt:string}
 export type ResourceQuery=Query&{purpose:string;targetType:string;targetId:string}

@@ -29,7 +29,8 @@
     "./operator-server": {
       "types": "./src/operator-server.d.ts",
       "import": "./src/operator-server.js"
-    }
+    },
+    "./migrations/008-import-provenance.sql": "./migrations/008-import-provenance.sql"
   },
   "files": [
     "src",
