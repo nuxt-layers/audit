@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createLifecycle } from './lifecycle.js'
+import { createAdvanced } from './advanced.js'
 
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const actorKinds = ['human','service','delegated','automated','anonymous','unknown']
@@ -15,6 +16,7 @@ const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray
 const recordKeys = ['sourceEventId','type','version','targetType','targetId','outcome','occurrenceTime','observationTime','correlation','sourceSequence']
 const contextKeys = ['tenantId','subjectId','source','actorKind','assuranceRef']
 const asContext = c => c && valid(c.tenantId) && (c.subjectId === null || valid(c.subjectId))
+const resourceOf = (tenantId,source,targetType,targetId,purpose) => ({tenantId,type:'audit.resource',id:targetId,source,targetType,purpose})
 const streamResource = (tenantId,source) => ({tenantId,type:'audit.stream',id:source})
 const inputValid = e => exact(e,recordKeys) && valid(e.sourceEventId) && valid(e.type) && Number.isSafeInteger(e.version) && e.version > 0 && valid(e.targetType) && valid(e.targetId) && outcomes.has(e.outcome) && instant(e.occurrenceTime) && instant(e.observationTime) && (!own(e,'correlation') || valid(e.correlation)) && (!own(e,'sourceSequence') || Number.isSafeInteger(e.sourceSequence) && e.sourceSequence > 0)
 const projection = (p,e,d) => [p.tenantId,p.source,p.subjectId,p.actorKind,p.assuranceRef ?? null,e.sourceEventId,e.type,e.version,e.targetType,e.targetId,e.outcome,e.occurrenceTime,e.observationTime,e.correlation ?? null,e.sourceSequence ?? null,d.policyRevision,d.retentionClass,d.captureTier]
@@ -27,7 +29,7 @@ export function createAudit(options) {
   const now = options.now ?? (() => new Date())
   const definitions = new Map()
   for (const d of options.definitions) {
-    if (!d || !valid(d.source) || !valid(d.type) || !Number.isSafeInteger(d.version) || d.version < 1 || !valid(d.policyRevision) || !valid(d.retentionClass) || !tiers.includes(d.captureTier) || !Number.isSafeInteger(d.family) || d.family<1 || d.family>14 || !valid(d.purpose) || !valid(d.sensitivity) || !Array.isArray(d.allowedOutcomes) || !d.allowedOutcomes.length || !d.allowedOutcomes.every(x=>outcomes.has(x)) || !Array.isArray(d.allowedActors) || !d.allowedActors.length || !d.allowedActors.every(x=>actorKinds.includes(x))) throw new TypeError('AUDIT_INVALID_DEFINITION')
+    if (!d || !valid(d.source) || !valid(d.type) || !Number.isSafeInteger(d.version) || d.version < 1 || !valid(d.policyRevision) || !valid(d.retentionClass) || !tiers.includes(d.captureTier) || !Number.isSafeInteger(d.family) || d.family<1 || d.family>14 || !valid(d.purpose) || !valid(d.sensitivity) || !Array.isArray(d.allowedOutcomes) || !d.allowedOutcomes.length || !d.allowedOutcomes.every(x=>outcomes.has(x)) || !Array.isArray(d.allowedActors) || !d.allowedActors.length || !d.allowedActors.every(x=>actorKinds.includes(x)) || (d.initiallyActive!==undefined&&typeof d.initiallyActive!=='boolean')) throw new TypeError('AUDIT_INVALID_DEFINITION')
     const key = JSON.stringify([d.source,d.type,d.version])
     if (definitions.has(key)) throw new TypeError('AUDIT_DUPLICATE_DEFINITION')
     definitions.set(key,Object.freeze({...d,allowedOutcomes:Object.freeze([...d.allowedOutcomes]),allowedActors:Object.freeze([...d.allowedActors])}))
@@ -36,7 +38,7 @@ export function createAudit(options) {
   for(const r of options.requiredDefinitions){
     if(!r||!valid(r.source)||!valid(r.type)||!Number.isSafeInteger(r.version)||r.version<1||!tiers.includes(r.minimumTier))throw new TypeError('AUDIT_INVALID_BASELINE')
     const key=JSON.stringify([r.source,r.type,r.version]),d=definitions.get(key)
-    if(required.has(key)||!d||tiers.indexOf(d.captureTier)<tiers.indexOf(r.minimumTier))throw new TypeError('AUDIT_BASELINE_UNSATISFIED')
+    if(required.has(key)||!d||d.initiallyActive===false||tiers.indexOf(d.captureTier)<tiers.indexOf(r.minimumTier))throw new TypeError('AUDIT_BASELINE_UNSATISFIED')
     required.set(key,Object.freeze({...r}))
   }
   async function tx(tenantId,work) {
@@ -66,7 +68,7 @@ export function createAudit(options) {
     const d = definitions.get(JSON.stringify([producer.source,e.type,e.version]))
     if (!d) return failure('AUDIT_UNSUPPORTED_DEFINITION')
     if(!d.allowedOutcomes.includes(e.outcome)||!d.allowedActors.includes(producer.actorKind))return failure('AUDIT_DEFINITION_CONSTRAINT')
-    if (!await permitted(p,'audit.submit',streamResource(producer.tenantId,producer.source))) return failure('AUDIT_DENIED')
+    if (!await permitted(p,'audit.submit',streamResource(producer.tenantId,producer.source))) {await deniedControl(p,producer.source,'audit.submit');return failure('AUDIT_DENIED')}
     const original = projection(producer,e,d)
     const fingerprint = digest([...original,d.family,d.purpose,d.sensitivity])
     try {
@@ -90,6 +92,12 @@ export function createAudit(options) {
         } catch { return failure('AUDIT_POLICY_UNAVAILABLE','unavailable') }
         if(policy?.allowed!==true||!valid(policy.reference)||!valid(policy.region)||!instant(policy.retainUntil)||policy.retainUntil<=reading.time||typeof policy.requireQualifiedTime!=='boolean')return failure('AUDIT_POLICY_REQUIRED')
         if(policy.requireQualifiedTime&&reading.quality!=='qualified')return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
+        const policyChanges=(await db.query("SELECT body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 ORDER BY sequence DESC LIMIT 1000",[...scope,e.type,String(e.version)])).rows
+        if(policyChanges.length){
+          if(reading.quality!=='qualified')return failure('AUDIT_TIME_UNAVAILABLE','unavailable')
+          const effective=policyChanges.find(r=>r.body[3]<=reading.time)
+          if(effective?.body[2]==='retire'||(!effective&&d.initiallyActive===false))return failure('AUDIT_DEFINITION_RETIRED')
+        }else if(d.initiallyActive===false)return failure('AUDIT_DEFINITION_RETIRED')
         const assertion=[...original,policy.reference,policy.retainUntil,policy.region,reading.quality,reading.reference??null,d.family,d.purpose,d.sensitivity]
         const evidenceId = randomUUID(), receivedAt = reading.time
         const hash = hashRow(head.head_hash,sequence,evidenceId,receivedAt,assertion)
@@ -99,11 +107,17 @@ export function createAudit(options) {
       })
     } catch { return failure('AUDIT_CUSTODY_UNCERTAIN','uncertain') }
   }
-  async function authorised(event,source,action,purpose) {
+  async function deniedControl(caller,source,action) {
+    if(!asContext(caller)||caller.subjectId===null||!valid(source))return
+    try { await tx(caller.tenantId,db=>control(db,caller,source,action+'.denied')) } catch { /* denial remains a denial; unavailable control custody cannot be asserted */ }
+  }
+  async function authorised(event,source,action,purpose,resource) {
     if (!valid(source)) return null
     try {
       const caller = await resolveCaller(event)
-      if (!asContext(caller) || caller.subjectId === null || !await permitted(caller,action,{...streamResource(caller.tenantId,source),...(purpose?{purpose}:{})})) return null
+      if (!asContext(caller) || caller.subjectId === null) return null
+      const target=resource?resourceOf(caller.tenantId,source,resource.targetType,resource.targetId,purpose):{...streamResource(caller.tenantId,source),...(purpose?{purpose}:{})}
+      if(!await permitted(caller,action,target)){await deniedControl(caller,source,action);return null}
       return Object.freeze({tenantId:caller.tenantId,subjectId:caller.subjectId,assurance:caller.assurance})
     } catch { return null }
   }
@@ -243,5 +257,8 @@ export function createAudit(options) {
       return {status:'ok',evidence,provenance:{source:a[1],subjectId:a[2],actorKind:a[3],assuranceRef:a[4],sourceEventId:a[5],targetType:a[8],targetId:a[9],observationTime:a[12],correlation:a[13],sourceSequence:a[14],policyRevision:a[15],retentionClass:a[16],retentionPolicyRef:a[18]??null,retainUntil:a[19]??null,regionRef:a[20]??null,timeReference:a[22]??null,family:a[23]??null,purpose:a[24]??null,sensitivity:a[25]??null}}
     })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
   }
-  return Object.freeze({submit,query,verify,attest,exportEvidence,catalogue,detail,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
+  const lifecycle=createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})
+  const advanced=createAdvanced({tx,authorised,control,now,definitions,required,verifyEvidence,verifyControls,verifyJournal:lifecycle.verifyJournal,append:lifecycle.append,record:lifecycle.record,options,summarise})
+  const {append,verifyJournal,...publicLifecycle}=lifecycle
+  return Object.freeze({submit,query,verify,attest,exportEvidence,catalogue,detail,...publicLifecycle,...advanced})
 }

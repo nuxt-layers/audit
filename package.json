@@ -17,7 +17,8 @@
     "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql",
     "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql",
     "./migrations/004-governed-disposition.sql": "./migrations/004-governed-disposition.sql",
-    "./migrations/005-taxonomy.sql": "./migrations/005-taxonomy.sql"
+    "./migrations/005-taxonomy.sql": "./migrations/005-taxonomy.sql",
+    "./migrations/006-governance.sql": "./migrations/006-governance.sql"
   },
   "files": [
     "src",

@@ -7,3 +7,5 @@ Lifecycle journal and journal_heads store scoped append-only review, source chec
 control_heads/control_chain record protected access, export, verification and attestation events with a local hash chain; attestations retain scoped verification statements and hashes. The original control_events table is retained as legacy unverified history; no new writes. No deletion or external transfer is enabled.
 
 New assertions retain the approved retention deadline, policy and region references and qualified/unknown receipt-time provenance. Controlled disposal removes assertion content atomically with a journal entry, retaining residual scoped receipt and source identifiers, time, sequence and cryptographic commitments only when separately approved. No backup erasure or automatic expiry is claimed.
+
+Governance changes append to journal; exchanges and exchange_receipts retain only scoped immutable provider references, SHA-256 commitments, actor/approval references and receipt observations. No external authority activation, credential storage or package bytes. Retention for these residual records requires deployment policy.

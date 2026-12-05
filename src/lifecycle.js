@@ -11,7 +11,7 @@ const kinds = new Set(['checkpoint','annotation','dispute','finding','hold','rel
 export function createLifecycle({tx,authorised,control,now,definitions,approve}) {
   async function append(db,caller,source,requestId,kind,body) {
     const scope=[caller.tenantId,source]
-    if(kind==='hold'||kind==='dispose')await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)
+    if(kind==='hold'||kind==='dispose'||kind==='definition')await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)
     const fingerprint=digest([caller.subjectId,kind,body])
     await db.query('INSERT INTO audit.journal_heads (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
     const head=(await db.query('SELECT sequence,hash FROM audit.journal_heads WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]
@@ -25,6 +25,10 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
         if(held)return fail('AUDIT_PRESERVATION_HOLD')
         if(![23,26].includes(evidence.assertion.length)||evidence.assertion[19]>body[3])return fail('AUDIT_RETENTION_NOT_ELIGIBLE')
       }
+    }
+    if(kind==='definition'){
+      const previous=(await db.query("SELECT body FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='definition' AND body->>0=$3 AND body->>1=$4 ORDER BY sequence DESC LIMIT 1",[...scope,body[0],String(body[1])])).rows[0]
+      if(previous&&previous.body[3]>=body[3])return fail('AUDIT_DEFINITION_REVISION_CONFLICT')
     }
     if(kind==='release'){
       const held=(await db.query("SELECT entry_id FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND entry_id=$3::uuid AND kind='hold'",[...scope,body[0]])).rows[0]
@@ -125,5 +129,5 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
       return {status:'observed',accepted:Number(head?.head_sequence??0),activeHolds:Number(holds.count),definitions:[...definitions.values()].filter(d=>d.source===source).length,integrity:'not-checked',coverage:'not-checked'}
     })}catch{return fail('AUDIT_UNAVAILABLE','unavailable')}
   }
-  return {record,review,coverage,health}
+  return {record,review,coverage,health,append,verifyJournal}
 }
