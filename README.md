@@ -1,5 +1,5 @@
 # Audit
 
-> AI-driven development under the [Nuxt Layers development protocol](https://github.com/nuxt-layers/architecture/blob/master/CONTRIBUTING.md).
+Native accountable evidence custody, distinct from source business authority, Logging and Observability. Framework-independent, host-composed PostgreSQL service. See [CONTRACT.md](CONTRACT.md) for the public integration surface and [STORAGE-REGISTER.md](STORAGE-REGISTER.md) for owned records. Development follows the [governing protocol](https://github.com/nuxt-layers/architecture/blob/master/CONTRIBUTING.md).
 
-Framework-independent accountable evidence custody, separate from operational Logging and source business authority. Native PostgreSQL foundation. See [CONTRACT.md](CONTRACT.md) for integration and current limitations. Not production ready.
+Development candidate; not yet independently accepted. No compliance certification or production assurance is asserted.

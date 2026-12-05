@@ -11,6 +11,7 @@ const kinds = new Set(['checkpoint','annotation','dispute','finding','hold','rel
 export function createLifecycle({tx,authorised,control,now,definitions,approve}) {
   async function append(db,caller,source,requestId,kind,body) {
     const scope=[caller.tenantId,source]
+    if(kind==='hold'||kind==='dispose')await db.query('SELECT head_sequence FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)
     const fingerprint=digest([caller.subjectId,kind,body])
     await db.query('INSERT INTO audit.journal_heads (tenant_id,source) VALUES ($1,$2) ON CONFLICT DO NOTHING',scope)
     const head=(await db.query('SELECT sequence,hash FROM audit.journal_heads WHERE tenant_id=$1 AND source=$2 FOR UPDATE',scope)).rows[0]

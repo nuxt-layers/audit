@@ -171,7 +171,7 @@ export function createAudit(options) {
           if(!disposition||Number(row.sequence)!==next||row.previous_hash!==hash)return {status:'failed',coverage:'unknown',checked:seq}
           seq=next;hash=row.record_hash;disposed++;if(seq>maximum)return {status:'unknown',coverage:'unknown',reason:'verification-bound'};continue
         }
-        if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.length===26?[...a.slice(0,18),...a.slice(23,26)]:a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
+        if (!Array.isArray(a) || ![18,23,26].includes(a.length) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.length===26?[...a.slice(0,18),...a.slice(23,26)]:a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
         seq=next; hash=row.record_hash
         if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
       }
