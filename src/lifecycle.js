@@ -22,7 +22,7 @@ export function createLifecycle({tx,authorised,control,now,definitions,approve})
       if(kind==='dispose'){
         const held=(await db.query("SELECT 1 FROM audit.journal h WHERE h.tenant_id=$1 AND h.source=$2 AND h.kind='hold' AND h.body->>0=$3 AND NOT EXISTS (SELECT 1 FROM audit.journal r WHERE r.tenant_id=h.tenant_id AND r.source=h.source AND r.kind='release' AND r.body->>0=h.entry_id::text)",[...scope,body[0]])).rows.length
         if(held)return fail('AUDIT_PRESERVATION_HOLD')
-        if(evidence.assertion.length!==23||evidence.assertion[19]>body[3])return fail('AUDIT_RETENTION_NOT_ELIGIBLE')
+        if(![23,26].includes(evidence.assertion.length)||evidence.assertion[19]>body[3])return fail('AUDIT_RETENTION_NOT_ELIGIBLE')
       }
     }
     if(kind==='release'){

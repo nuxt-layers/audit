@@ -1,10 +1,10 @@
 export type Caller = {tenantId:string; subjectId:string|null; assurance:unknown}
 export type Producer = Caller & {source:string; actorKind:'human'|'service'|'delegated'|'automated'|'anonymous'|'unknown'; assuranceRef?:string}
-export type Resource = {tenantId:string; type:'audit.stream'; id:string}
-export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'
+export type Resource = {tenantId:string; type:'audit.stream'; id:string; purpose?:string}
+export type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'|'audit.catalogue'|'audit.detail'
 export type CaptureTier = 'standard'|'controlled'|'critical'
 export type Outcome = 'attempted'|'denied'|'authorised'|'committed'|'failed'|'compensated'|'reversed'|'cancelled'|'unconfirmed'|'pending'
-export type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier}
+export type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier;family:number;purpose:string;sensitivity:string;allowedOutcomes:readonly Outcome[];allowedActors:readonly Producer['actorKind'][]}
 export type Assertion = {sourceEventId:string;type:string;version:number;targetType:string;targetId:string;outcome:Outcome;occurrenceTime:string;observationTime:string;correlation?:string;sourceSequence?:number}
 export interface Pool {connect():Promise<{query(text:string,values?:any[]):Promise<{rows:any[]}>;release():void}>}
 export interface Options<E> {
@@ -13,6 +13,7 @@ export interface Options<E> {
  resolveProducer(event:E):Producer|null|Promise<Producer|null>
  decide(caller:Caller,action:Action,resource:Resource):{allowed:boolean;reason:string}|Promise<{allowed:boolean;reason:string}>
  definitions:readonly Definition[]
+ requiredDefinitions:readonly {source:string;type:string;version:number;minimumTier:CaptureTier}[]
  admit(input:{producer:Producer;definition:Definition;assertion:Assertion;receiptTime:string}):{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}|Promise<{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}>
  readTime?:()=>{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}|Promise<{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}>
  now?:()=>Date
@@ -26,7 +27,7 @@ export type QueryResult = Failure | {status:'ok';records:EvidenceSummary[];next:
 export type Verification = Failure | {status:'verified'|'failed'|'unknown'|'incomplete';disposed?:number;coverage:'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
 export interface Audit<E> {
  submit(event:E,input:Assertion):Promise<Receipt>
- query(event:E,request:Query):Promise<QueryResult>
+ query(event:E,request:EvidenceQuery):Promise<QueryResult>
  verify(event:E,source:string):Promise<Verification>
  record(event:E,request:LifecycleRequest):Promise<LifecycleReceipt>
  review(event:E,request:Query):Promise<ReviewResult>
@@ -34,6 +35,8 @@ export interface Audit<E> {
  health(event:E,source:string):Promise<HealthResult>
  attest(event:E,request:{source:string;purpose:string}):Promise<AttestationResult>
  exportEvidence(event:E,request:Query&{purpose:string}):Promise<ExportResult>
+ catalogue(event:E,request:{source:string;purpose:string}):Promise<CatalogueResult>
+ detail(event:E,request:{source:string;purpose:string;evidenceId:string}):Promise<DetailResult>
 }
 export function createAudit<E>(options:Options<E>):Audit<E>
 
@@ -46,3 +49,7 @@ export type HealthResult = Failure | {status:'observed';accepted:number;activeHo
 
 export type AttestationResult = Failure | {status:'recorded';statement:{id:string;source:string;purpose:string;recordedAt:string;evidence:Verification;controls:JournalVerification;assurance:'database-local-chain-only';limitations:string[]};hash:string}
 export type ExportResult = Failure | {status:'ok';manifest:{schemaVersion:1;source:string;purpose:string;recordedAt:string;after:number;cutoff:number;headHash:string|null;next:number|null;disclosure:'minimised';limitation:string};records:(EvidenceSummary&{recordHash:string})[];digest:string}
+
+export type EvidenceQuery = Query & {purpose:string;type?:string;outcome?:Outcome;targetType?:string;targetId?:string;actorId?:string;from?:string;to?:string}
+export type CatalogueResult = Failure | {status:'ok';records:(Definition&{baseline:CaptureTier|null})[];limitation:string}
+export type DetailResult = Failure | {status:'ok';evidence:EvidenceSummary&{recordHash:string};provenance: null | {source:string;subjectId:string|null;actorKind:Producer['actorKind'];assuranceRef:string|null;sourceEventId:string;targetType:string;targetId:string;observationTime:string;correlation:string|null;sourceSequence:number|null;policyRevision:string;retentionClass:string;retentionPolicyRef:string|null;retainUntil:string|null;regionRef:string|null;timeReference:string|null;family:number|null;purpose:string|null;sensitivity:string|null}}
