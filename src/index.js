@@ -147,7 +147,9 @@ export function createAudit(options) {
         const params=[caller.tenantId,source,after,limit+1]
         const filters=[]
         for(const [index,value,op] of [[6,type,'='],[10,outcome,'='],[8,targetType,'='],[9,targetId,'='],[2,actorId,'='],[11,from,'>='],[11,to,'<=']]){
-          if(value!==undefined){params.push(value);filters.push('assertion->>'+index+' '+op+' 
+          if(value!==undefined){params.push(value);filters.push('(assertion->>'+index+') '+op+' '+String.fromCharCode(36)+params.length)}
+        }
+        const rows = (await db.query('SELECT sequence,evidence_id,received_at,assertion FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3'+filters.map(x=>' AND '+x).join('')+' ORDER BY sequence LIMIT $4',params)).rows
         const page = rows.slice(0,limit).map(r => summarise(r))
         return {status:'ok',records:page,next:rows.length>limit?page.at(-1).sequence:null,disclosure:'minimised'}
       })
@@ -242,77 +244,4 @@ export function createAudit(options) {
     })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
   }
   return Object.freeze({submit,query,verify,attest,exportEvidence,catalogue,detail,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
-}
-+params.length)}
-        }
-        const rows = (await db.query('SELECT sequence,evidence_id,received_at,assertion FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3'+filters.map(x=>' AND '+x).join('')+' ORDER BY sequence LIMIT $4',params)).rows
-        const page = rows.slice(0,limit).map(r => summarise(r))
-        return {status:'ok',records:page,next:rows.length>limit?page.at(-1).sequence:null,disclosure:'minimised'}
-      })
-    } catch { return failure('AUDIT_UNAVAILABLE','unavailable') }
-  }
-  async function verifyEvidence(db,scope) {
-    const head = (await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
-    if (!head) return {status:'unknown',coverage:'unknown',reason:'no-stream'}
-    let seq=0, hash=genesis, disposed=0
-    const maximum=100000
-    if (Number(head.head_sequence)>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
-    for (;;) {
-      const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,fingerprint,previous_hash,record_hash,source_event_id,source_sequence FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT 500',[...scope,seq])).rows
-      if (!rows.length) break
-      for (const row of rows) {
-        const a=row.assertion, next=seq+1
-        if(a===null){
-          const disposition=(await db.query("SELECT 1 FROM audit.journal WHERE tenant_id=$1 AND source=$2 AND kind='dispose' AND body->>0=$3",[...scope,row.evidence_id])).rows.length
-          if(!disposition||Number(row.sequence)!==next||row.previous_hash!==hash)return {status:'failed',coverage:'unknown',checked:seq}
-          seq=next;hash=row.record_hash;disposed++;if(seq>maximum)return {status:'unknown',coverage:'unknown',reason:'verification-bound'};continue
-        }
-        if (!Array.isArray(a) || a[0]!==scope[0] || a[1]!==scope[1] || a[5]!==row.source_event_id || (a[14]===null?null:String(a[14]))!==(row.source_sequence===null?null:String(row.source_sequence)) || Number(row.sequence)!==next || row.previous_hash!==hash || row.fingerprint!==digest(a.length===26?[...a.slice(0,18),...a.slice(23,26)]:a.slice(0,18)) || row.record_hash!==hashRow(hash,next,row.evidence_id,row.received_at,a)) return {status:'failed',coverage:'unknown',checked:seq}
-        seq=next; hash=row.record_hash
-        if(seq>maximum) return {status:'unknown',coverage:'unknown',reason:'verification-bound'}
-      }
-    }
-    return {status:seq===Number(head.head_sequence)&&hash===head.head_hash?(disposed?'incomplete':'verified'):'failed',coverage:'unknown',checked:seq,disposed,headHash:hash,assurance:'database-local-chain-only'}
-  }
-  async function verify(event,source) {
-    const caller=await authorised(event,source,'audit.verify')
-    if(!caller)return failure('AUDIT_DENIED')
-    try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.verify')
-      return verifyEvidence(db,[caller.tenantId,source])
-    })}catch{return {status:'unknown',coverage:'unknown',reason:'unavailable'}}
-  }
-  async function attest(event,request) {
-    if(!exact(request,['source','purpose'])||!valid(request.source)||!valid(request.purpose))return failure('AUDIT_INVALID_QUERY')
-    const {source,purpose}=request
-    const caller=await authorised(event,source,'audit.attest')
-    if(!caller)return failure('AUDIT_DENIED')
-    try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.attest')
-      const scope=[caller.tenantId,source]
-      const evidence=await verifyEvidence(db,scope)
-      const controls=await verifyControls(db,scope)
-      const id=randomUUID(),recordedAt=now().toISOString()
-      const statement={id,source,purpose,recordedAt,evidence,controls,assurance:'database-local-chain-only',limitations:['no independent witness','no claim of source truth or complete emission','no qualified time claim','lifecycle journal separately verified by coverage']}
-      const hash=digest(statement)
-      await db.query('INSERT INTO audit.attestations (tenant_id,source,id,subject_id,statement,hash) VALUES ($1,$2,$3,$4,$5::jsonb,$6)',[...scope,id,caller.subjectId,JSON.stringify(statement),hash])
-      return {status:'recorded',statement,hash}
-    })}catch{return failure('AUDIT_CONTROL_UNCERTAIN','uncertain')}
-  }
-  async function exportEvidence(event,request) {
-    if(!exact(request,['source','purpose','after','limit'])||!valid(request.source)||!valid(request.purpose)||!Number.isSafeInteger(request.after??0)||(request.after??0)<0||!Number.isSafeInteger(request.limit??100)||(request.limit??100)<1||(request.limit??100)>500)return failure('AUDIT_INVALID_QUERY')
-    const {source,purpose,after=0,limit=100}=request
-    const caller=await authorised(event,source,'audit.export')
-    if(!caller)return failure('AUDIT_DENIED')
-    try{return await tx(caller.tenantId,async db=>{
-      await control(db,caller,source,'audit.export')
-      const scope=[caller.tenantId,source]
-      const head=(await db.query('SELECT head_sequence,head_hash FROM audit.streams WHERE tenant_id=$1 AND source=$2 FOR SHARE',scope)).rows[0]
-      const rows=(await db.query('SELECT sequence,evidence_id,received_at,assertion,record_hash FROM audit.evidence WHERE tenant_id=$1 AND source=$2 AND sequence>$3 ORDER BY sequence LIMIT $4',[...scope,after,limit+1])).rows
-      const records=rows.slice(0,limit).map(r=>({...summarise(r),recordHash:r.record_hash}))
-      const manifest={schemaVersion:1,source,purpose,recordedAt:now().toISOString(),after,cutoff:Number(head?.head_sequence??0),headHash:head?.head_hash??null,next:rows.length>limit?records.at(-1).sequence:null,disclosure:'minimised',limitation:'unsigned redacted projection; hashes do not independently prove underlying assertions or source truth'}
-      return {status:'ok',manifest,records,digest:digest([manifest,records])}
-    })}catch{return failure('AUDIT_UNAVAILABLE','unavailable')}
-  }
-  return Object.freeze({submit,query,verify,attest,exportEvidence,...createLifecycle({tx,authorised,control,now,definitions,approve:options.approveLifecycle})})
 }
