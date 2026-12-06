@@ -1,4 +1,4 @@
-import type {Audit,AnchorRequest,DefinitionChange,ExchangeRequest,EvidenceQuery,LifecycleRequest,Query} from '../src/index.js'
+import type {Audit,AnchorRequest,DefinitionChange,ExchangeRequest,EvidenceQuery,LifecycleRequest,Query} from '../server/core/index.js'
 export type Scope={source:string;purpose:string}
 export type OperatorRequest=
  | {operation:'health'|'verify'|'coverage';input:{source:string}}

@@ -9,7 +9,7 @@
     "verbatimModuleSyntax": true
   },
   "include": [
-    "src/**/*.d.ts",
+    "server/core/**/*.d.ts",
     "examples/minimal-consumer/**/*.ts",
     "shared/**/*.d.ts"
   ]

@@ -10,8 +10,8 @@
   "packageManager": "pnpm@12.25.1",
   "exports": {
     ".": {
-      "types": "./src/index.d.ts",
-      "import": "./src/index.js"
+      "types": "./server/core/index.d.ts",
+      "import": "./server/core/index.js"
     },
     "./migrations/001-initial.sql": "./migrations/001-initial.sql",
     "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql",
@@ -21,8 +21,8 @@
     "./migrations/006-governance.sql": "./migrations/006-governance.sql",
     "./migrations/007-import-links.sql": "./migrations/007-import-links.sql",
     "./relay": {
-      "types": "./src/relay.d.ts",
-      "import": "./src/relay.js"
+      "types": "./server/core/relay.d.ts",
+      "import": "./server/core/relay.js"
     },
     "./operator": "./app/components/AuditOperator.vue",
     "./operator-messages": {
@@ -30,8 +30,8 @@
       "import": "./app/messages/audit.js"
     },
     "./operator-server": {
-      "types": "./src/operator-server.d.ts",
-      "import": "./src/operator-server.js"
+      "types": "./server/core/operator-server.d.ts",
+      "import": "./server/core/operator-server.js"
     },
     "./migrations/008-import-provenance.sql": "./migrations/008-import-provenance.sql",
     "./nuxt": "./nuxt.config.ts",
@@ -40,12 +40,12 @@
     },
     "./tailwind.css": "./tailwind.css",
     "./migrate": {
-      "types": "./src/migrate.d.ts",
-      "import": "./src/migrate.js"
+      "types": "./server/core/migrate.d.ts",
+      "import": "./server/core/migrate.js"
     }
   },
   "files": [
-    "src",
+    "server/core",
     "migrations",
     "CONTRACT.md",
     "infrastructure-requirements.json",

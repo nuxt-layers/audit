@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createAudit } from '../src/index.js'
+import { createAudit } from '../server/core/index.js'
 
 const opts = {
  pool:{async connect(){throw new Error('unavailable')}},

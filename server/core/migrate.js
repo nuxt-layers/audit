@@ -14,7 +14,7 @@ export async function migrateAudit({pool,runtimeRole}){
   await db.query('CREATE TABLE IF NOT EXISTS audit.schema_migrations (name text PRIMARY KEY, digest text NOT NULL)')
   const applied=[]
   for(const name of migrations){
-   const sql=await readFile(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8')
+   const sql=await readFile(new URL('../../migrations/'+name+'.sql',import.meta.url),'utf8')
    const digest=createHash('sha256').update(sql).digest('hex')
    const old=(await db.query('SELECT digest FROM audit.schema_migrations WHERE name=$1',[name])).rows[0]
    if(old){if(old.digest!==digest)throw Error('AUDIT_MIGRATION_DIGEST_MISMATCH');continue}
