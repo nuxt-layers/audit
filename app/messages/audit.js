@@ -35,5 +35,19 @@ export const auditMessages=Object.freeze({
  anchorDescription:"Request publication of a local-chain commitment to a configured independent witness.",
  retentionDescription:"Request a bounded retention scan. Each disposition is separately governed.",
  importDescription:"Request intake of an authenticated external assertion using its package reference.",
- transferDescription:"Propose a custody transfer; this does not activate external authority."
+ transferDescription:"Propose a custody transfer; this does not activate external authority.",
+ statusUnknown:"Unknown",
+ statusFailed:"Failed",
+ statusRejected:"Rejected",
+ statusUncertain:"Uncertain",
+ statusUnavailable:"Unavailable",
+ statusAccepted:"Accepted",
+ statusOk:"Completed",
+ statusIncomplete:"Incomplete",
+ statusCovered:"Covered",
+ statusRecorded:"Recorded",
+ statusWitnessed:"Witnessed",
+ statusVerifiedPrefix:"Verified prefix",
+ statusReceiptVerified:"Receipt verified",
+ statusImportObserved:"Import observed"
 })
