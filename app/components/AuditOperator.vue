@@ -99,7 +99,7 @@ function download(){
   </nav>
   <UiWorkspace>
    <template #toolbar><div class="audit-scope gap-step-md">
-     <label class="gap-step-2xs">{{m.source}}<UiSelectMenu v-model="source" :items="sources.map(s=>s.id)" :item-labels="sourceLabels" :placeholder="m.select" :disabled="!sources.length" class="min-h-[44px] w-full"/></label>
+     <label class="gap-step-2xs">{{m.source}}<UiSelectMenu :aria-label="m.source" v-model="source" :items="sources.map(s=>s.id)" :item-labels="sourceLabels" :placeholder="m.select" :disabled="!sources.length" class="min-h-[44px] w-full"/></label>
      <div v-if="tab==='dashboard'" class="flex flex-wrap gap-step-sm"><UiButton touch-target variant="secondary" :disabled="busy||!source" @click="refresh">{{m.refresh}}</UiButton></div>
     </div><p v-if="!sources.length" role="status">{{m.unavailableSource}}</p></template>
   <p v-if="!source" role="status">{{m.noSource}}</p>
@@ -127,7 +127,7 @@ function download(){
    <div v-else-if="tab==='controls'" class="space-y-step-md">
     <p v-if="!allowCommands" class="text-body">{{m.commandsUnavailable}}</p>
     <form v-else class="audit-command space-y-step-md" @submit.prevent="command">
-     <label class="gap-step-2xs">{{m.action}}<UiSelectMenu :model-value="operation" :items="actions" :item-labels="actionLabels" :placeholder="m.notSelected" :disabled="busy" class="min-h-[44px] w-full" @update:model-value="choose"/></label>
+     <label class="gap-step-2xs">{{m.action}}<UiSelectMenu :aria-label="m.action" :model-value="operation" :items="actions" :item-labels="actionLabels" :placeholder="m.notSelected" :disabled="busy" class="min-h-[44px] w-full" @update:model-value="choose"/></label>
      <p v-if="!operation" class="text-body text-pen-muted-default">{{m.chooseCommand}}</p>
      <fieldset v-else class="audit-fields gap-step-md rounded-panel border border-edge-base-default p-step-md" :disabled="busy">
       <legend class="px-step-xs text-heading font-semibold wrap-anywhere">{{actionLabels[operation]}}</legend>
