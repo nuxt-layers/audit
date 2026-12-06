@@ -11,7 +11,7 @@ import { createAudit } from '@nuxt-layers/audit'
 const audit = createAudit({pool, resolveCaller, resolveProducer, decide, definitions, requiredDefinitions, admit})
 ```
 
-For a newly provisioned Desktop owner, the exported `@nuxt-layers/audit/migrate` helper `migrateAudit({pool,runtimeRole:'nl_audit_runtime'})` applies all eight exported SQL migrations transactionally, using the scoped migration pool and digest ledger, and reconciles restricted runtime grants. It checks PostgreSQL 18+, the matching migration/runtime role identities and prohibited runtime role attributes. Do not use against a manually migrated schema without first reconciling its migration history; it intentionally fails rather than assume unrecorded non-idempotent changes succeeded. No bootstrap access or connection provisioning is performed. Host closes the migration pool.
+The infrastructure operator must first provision the `audit` schema owned by the scoped migration role. The migration helper never creates a database schema or requires database-level CREATE. For a newly provisioned Desktop owner, the exported `@nuxt-layers/audit/migrate` helper `migrateAudit({pool,runtimeRole:'nl_audit_runtime'})` applies all eight exported SQL migrations transactionally, using the scoped migration pool and digest ledger, and reconciles restricted runtime grants. It checks PostgreSQL 18+, the matching migration/runtime role identities and prohibited runtime role attributes. Do not use against a manually migrated schema without first reconciling its migration history; it intentionally fails rather than assume unrecorded non-idempotent changes succeeded. No bootstrap access or connection provisioning is performed. Host closes the migration pool.
 
 ## Settings
 

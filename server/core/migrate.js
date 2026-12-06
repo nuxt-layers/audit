@@ -7,7 +7,7 @@ export async function migrateAudit({pool,runtimeRole}){
  try{
   await db.query('BEGIN')
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended('audit:migrations:v1',0))")
-  const identity=(await db.query("SELECT current_user AS role, current_setting('server_version_num')::int AS version, has_schema_privilege(current_user,'audit','CREATE') AS owns")).rows[0]
+  const identity=(await db.query("SELECT current_user AS role, current_setting('server_version_num')::int AS version, EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='audit' AND nspowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)) AS owns")).rows[0]
   if(identity.version<180000||identity.role!==runtimeRole.replace(/_runtime$/,'_migration')||!identity.owns)throw Error('AUDIT_INVALID_MIGRATION_ROLE')
   const runtime=(await db.query('SELECT rolcanlogin,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb FROM pg_roles WHERE rolname=$1',[runtimeRole])).rows[0]
   if(!runtime?.rolcanlogin||runtime.rolsuper||runtime.rolbypassrls||runtime.rolcreaterole||runtime.rolcreatedb)throw Error('AUDIT_INVALID_RUNTIME_ROLE')
@@ -19,7 +19,7 @@ export async function migrateAudit({pool,runtimeRole}){
    const old=(await db.query('SELECT digest FROM audit.schema_migrations WHERE name=$1',[name])).rows[0]
    if(old){if(old.digest!==digest)throw Error('AUDIT_MIGRATION_DIGEST_MISMATCH');continue}
    const body=sql.replace(/^\s*BEGIN;\s*/i,'').replace(/\s*COMMIT;\s*$/i,'')
-   await db.query(body)
+   try{await db.query(body)}catch(error){throw new Error('AUDIT_MIGRATION_FAILED: '+name+' ('+(typeof error?.code==='string'&&/^[0-9A-Z]{5}$/.test(error.code)?error.code:'unknown')+')',{cause:error})}
    await db.query('INSERT INTO audit.schema_migrations(name,digest) VALUES ($1,$2)',[name,digest])
    applied.push(name)
   }

@@ -1,5 +1,6 @@
 BEGIN;
-CREATE SCHEMA IF NOT EXISTS audit;
+-- The infrastructure operator provisions the audit schema and its migration owner.
+-- Do not attempt database-level schema creation from this scoped role.
 CREATE TABLE IF NOT EXISTS audit.streams (
  tenant_id text NOT NULL, source text NOT NULL,
  head_sequence bigint NOT NULL DEFAULT 0 CHECK (head_sequence >= 0),
