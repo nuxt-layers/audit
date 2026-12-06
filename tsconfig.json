@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "verbatimModuleSyntax": true
+  },
+  "include": [
+    "server/core/**/*.d.ts",
+    "examples/minimal-consumer/**/*.ts",
+    "shared/**/*.d.ts"
+  ]
+}

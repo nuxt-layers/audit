@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "artefact": "audit",
+  "requirements": [
+    {
+      "id": "application-postgresql",
+      "kind": "database",
+      "port": "pool",
+      "contract": "CONTRACT.md",
+      "compatibility": "PostgreSQL 18; pg-compatible pool; scoped migration and runtime roles",
+      "optional": false,
+      "failureBehavior": "No ephemeral substitution; intake uncertain and reads unavailable when custody cannot be established."
+    }
+  ]
+}

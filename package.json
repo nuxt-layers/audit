@@ -1,0 +1,69 @@
+{
+  "name": "@nuxt-layers/audit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=26.13.0"
+  },
+  "packageManager": "pnpm@12.25.1",
+  "exports": {
+    ".": {
+      "types": "./server/core/index.d.ts",
+      "import": "./server/core/index.js"
+    },
+    "./migrations/001-initial.sql": "./migrations/001-initial.sql",
+    "./migrations/002-lifecycle.sql": "./migrations/002-lifecycle.sql",
+    "./migrations/003-control-integrity.sql": "./migrations/003-control-integrity.sql",
+    "./migrations/004-governed-disposition.sql": "./migrations/004-governed-disposition.sql",
+    "./migrations/005-taxonomy.sql": "./migrations/005-taxonomy.sql",
+    "./migrations/006-governance.sql": "./migrations/006-governance.sql",
+    "./migrations/007-import-links.sql": "./migrations/007-import-links.sql",
+    "./relay": {
+      "types": "./server/core/relay.d.ts",
+      "import": "./server/core/relay.js"
+    },
+    "./operator": "./app/components/AuditOperator.vue",
+    "./operator-messages": {
+      "types": "./app/messages/audit.d.ts",
+      "import": "./app/messages/audit.js"
+    },
+    "./operator-server": {
+      "types": "./server/core/operator-server.d.ts",
+      "import": "./server/core/operator-server.js"
+    },
+    "./migrations/008-import-provenance.sql": "./migrations/008-import-provenance.sql",
+    "./nuxt": "./nuxt.config.ts",
+    "./operator-contract": {
+      "types": "./shared/operator.d.ts"
+    },
+    "./tailwind.css": "./tailwind.css",
+    "./migrate": {
+      "types": "./server/core/migrate.d.ts",
+      "import": "./server/core/migrate.js"
+    }
+  },
+  "files": [
+    "server/core",
+    "migrations",
+    "CONTRACT.md",
+    "infrastructure-requirements.json",
+    "STORAGE-REGISTER.md",
+    "app",
+    "shared",
+    "nuxt.config.ts",
+    "tailwind.css"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "typecheck": "tsc --project tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "test:composition": "node --test test/composition.test.js",
+    "check:composition": "node scripts/check-composition.mjs",
+    "check:contract": "node scripts/check-contract.mjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}
