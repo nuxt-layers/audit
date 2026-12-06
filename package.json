@@ -38,7 +38,11 @@
     "./operator-contract": {
       "types": "./shared/operator.d.ts"
     },
-    "./tailwind.css": "./tailwind.css"
+    "./tailwind.css": "./tailwind.css",
+    "./migrate": {
+      "types": "./src/migrate.d.ts",
+      "import": "./src/migrate.js"
+    }
   },
   "files": [
     "src",
