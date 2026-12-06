@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  quality:
+  library:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
@@ -20,3 +20,26 @@ jobs:
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm check:composition
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test
+  nuxt-consumer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host install --frozen-lockfile
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host typecheck
+      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host build
+  quality:
+    if: ${{ always() }}
+    needs: [library, nuxt-consumer]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all applicable checks
+        env:
+          LIBRARY_RESULT: ${{ needs.library.result }}
+          NUXT_RESULT: ${{ needs.nuxt-consumer.result }}
+        run: test "$LIBRARY_RESULT" = success && test "$NUXT_RESULT" = success
