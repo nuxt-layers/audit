@@ -26,6 +26,10 @@ jobs:
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host install --frozen-lockfile
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host typecheck
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm -C examples/minimal-host build
+      - name: Transfer verified lockfile text
+        run: |
+          sha256sum examples/minimal-host/pnpm-lock.yaml
+          base64 -w 1000 examples/minimal-host/pnpm-lock.yaml | sed 's/^/LOCKFILE_DATA /'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-minimal-host-lockfile-${{ github.event.pull_request.head.sha }}

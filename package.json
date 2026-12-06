@@ -56,7 +56,7 @@
     "tailwind.css"
   ],
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "typecheck": "tsc --project tsconfig.json",
     "build": "node scripts/build.mjs",
     "test:composition": "node --test test/composition.test.js",
