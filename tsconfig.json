@@ -10,6 +10,7 @@
   },
   "include": [
     "src/**/*.d.ts",
-    "examples/minimal-consumer/**/*.ts"
+    "examples/minimal-consumer/**/*.ts",
+    "shared/**/*.d.ts"
   ]
 }

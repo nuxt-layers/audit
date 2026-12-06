@@ -24,13 +24,21 @@
       "types": "./src/relay.d.ts",
       "import": "./src/relay.js"
     },
-    "./operator": "./presentation/AuditOperator.vue",
-    "./operator-messages": "./presentation/messages.js",
+    "./operator": "./app/components/AuditOperator.vue",
+    "./operator-messages": {
+      "types": "./app/messages/audit.d.ts",
+      "import": "./app/messages/audit.js"
+    },
     "./operator-server": {
       "types": "./src/operator-server.d.ts",
       "import": "./src/operator-server.js"
     },
-    "./migrations/008-import-provenance.sql": "./migrations/008-import-provenance.sql"
+    "./migrations/008-import-provenance.sql": "./migrations/008-import-provenance.sql",
+    "./nuxt": "./nuxt.config.ts",
+    "./operator-contract": {
+      "types": "./shared/operator.d.ts"
+    },
+    "./tailwind.css": "./tailwind.css"
   },
   "files": [
     "src",
@@ -38,13 +46,18 @@
     "CONTRACT.md",
     "infrastructure-requirements.json",
     "STORAGE-REGISTER.md",
-    "presentation"
+    "app",
+    "shared",
+    "nuxt.config.ts",
+    "tailwind.css"
   ],
   "scripts": {
     "test": "node --test",
     "typecheck": "tsc --project tsconfig.json",
     "build": "node scripts/build.mjs",
-    "test:composition": "node --test test/composition.test.js"
+    "test:composition": "node --test test/composition.test.js",
+    "check:composition": "node scripts/check-composition.mjs",
+    "check:contract": "node scripts/check-contract.mjs"
   },
   "devDependencies": {
     "typescript": "6.0.3"
