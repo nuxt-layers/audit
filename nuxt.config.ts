@@ -1,1 +1,1 @@
-export default defineNuxtConfig({ components: false })
+export default defineNuxtConfig({})

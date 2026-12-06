@@ -21,7 +21,7 @@ const busy=ref(false), failure=ref(false), result=ref<OperatorResult|null>(null)
 const after=ref(0), type=ref(''), targetType=ref(''),targetId=ref(''),actorId=ref('')
 const operation=ref(''), reference=ref(''),reason=ref(''),requestId=ref(''),version=ref(1), effectiveAt=ref(''),first=ref(1),last=ref(1),provider=ref(''),packageDigest=ref(''),confirmed=ref(false)
 let generation=0
-const records=computed(()=>result.value&&'records' in result.value&&Array.isArray(result.value.records)?result.value.records:[])
+const records=computed<Readonly<Record<string,unknown>>[]>(()=>result.value&&'records' in result.value&&Array.isArray(result.value.records)?result.value.records as Readonly<Record<string,unknown>>[]:[])
 const next=computed(()=>result.value&&'next' in result.value&&typeof result.value.next==='number'?result.value.next:null)
 const status=computed(()=>result.value?.status??'')
 const scope=()=>({source:source.value,purpose:props.purpose})
@@ -29,12 +29,12 @@ const actions=['annotation','dispute','finding','hold','release','dispose','chec
 const actionKeys:Record<string,keyof typeof auditMessages>={annotation:'annotate',dispute:'dispute',finding:'finding',hold:'hold',release:'release',dispose:'dispose',checkpoint:'checkpoint',activate:'activate',retire:'retire',anchor:'anchor',retention:'retention',import:'import','transfer-proposal':'transfer'}
 const sourceLabels=computed(()=>Object.fromEntries(props.sources.map(s=>[s.id,s.label])))
 const tone=computed<'success'|'neutral'|'error'|'warning'>(()=>['failed','rejected'].includes(status.value)?'error':['unknown','incomplete','uncertain','unavailable'].includes(status.value)?'warning':['verified','verified-prefix','accepted','witnessed'].includes(status.value)?'success':'neutral')
-const evidenceRows=computed(()=>records.value.filter((r):r is Extract<typeof r,{evidenceId:string}>=>'evidenceId' in r).map(r=>({...r,receipt:fmt('receivedAt' in r?r.receivedAt:null)})))
+const evidenceRows=computed(()=>records.value.flatMap(r=>'evidenceId' in r&&typeof r.evidenceId==='string'?[{...r,evidenceId:r.evidenceId,receipt:fmt('receivedAt' in r?r.receivedAt:null)}]:[]))
 const evidenceColumns=computed(()=>[{accessorKey:'sequence',header:m.value.sequence},{accessorKey:'evidenceId',header:m.value.evidenceId},{accessorKey:'type',header:m.value.type},{accessorKey:'outcome',header:m.value.outcome},{accessorKey:'receipt',header:m.value.receivedAt},{accessorKey:'disposition',header:m.value.disposition}])
 const navIcons:Record<string,string>={dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',evidence:'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',integrity:'M12 3l8 4v5c0 5-8 9-8 9s-8-4-8-9V7zM8 12l3 3 5-6',definitions:'M4 5h16M4 12h16M4 19h16M8 3v4M16 10v4M10 17v4',review:'M4 4h16v12H8l-4 4zM8 8h8M8 12h6',portability:'M12 3v12M7 10l5 5 5-5M4 17v4h16v-4',controls:'M12 3v4M12 17v4M3 12h4M17 12h4M8 8l-3-3M16 16l3 3M16 8l3-3M8 16l-3 3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10'}
 const data=computed(()=>result.value?Object.entries(result.value).filter(([key])=>key!=='records'&&key!=='status'):[])
 const receiptResult=computed(()=>status.value==='ok'&&result.value&&'manifest' in result.value||status.value==='recorded'&&result.value&&'statement' in result.value)
-const fmt=(value:unknown):string=>{
+function fmt(value:unknown):string{
  if(value===null||value===undefined)return '—'
  if(typeof value==='string'){
   if(/^\d{4}-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value)))try{return new Intl.DateTimeFormat(props.locale,{dateStyle:'medium',timeStyle:'medium',timeZone:props.timeZone}).format(new Date(value))+' ('+value+')'}catch{return value}
@@ -48,7 +48,7 @@ const fmt=(value:unknown):string=>{
 }
 function clear(){generation++;busy.value=false;failure.value=false;result.value=null;after.value=0;selected.value='';confirmed.value=false;operation.value='';requestId.value=''}
 watch([source,tab,()=>props.purpose],clear)
-watch(()=>props.sources,()=>{if(!props.sources.some(s=>s.id===source.value))source.value='';clear()},{deep:true})
+watch(()=>props.sources,()=>{if(!props.sources.some(s=>s.id===source.value))source.value=props.sources.length===1?props.sources[0]!.id:'';clear()},{deep:true})
 async function invoke(request:OperatorRequest){
  if(!source.value||!props.sources.some(s=>s.id===source.value)||busy.value)return
  const token=++generation
