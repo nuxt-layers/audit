@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { UiSurface, UiWorkspace, UiButton, UiInput, UiSelectMenu, UiBadge, UiEmptyState, UiTable } from '#components'
 import type { OperatorRequest, OperatorResult } from '../../shared/operator.js'
 import { auditMessages } from '../messages/audit.js'
@@ -27,6 +27,12 @@ const status=computed(()=>result.value?.status??'')
 const scope=()=>({source:source.value,purpose:props.purpose})
 const actions=['annotation','dispute','finding','hold','release','dispose','checkpoint','activate','retire','anchor','retention','import','transfer-proposal'] as const
 const actionKeys:Record<string,keyof typeof auditMessages>={annotation:'annotate',dispute:'dispute',finding:'finding',hold:'hold',release:'release',dispose:'dispose',checkpoint:'checkpoint',activate:'activate',retire:'retire',anchor:'anchor',retention:'retention',import:'import','transfer-proposal':'transfer'}
+const sectionDescription=computed(()=>({dashboard:m.value.overviewDescription,evidence:m.value.evidenceDescription,integrity:m.value.integrityDescription,definitions:m.value.definitionsDescription,review:m.value.reviewDescription,portability:m.value.portabilityDescription,controls:m.value.controlsDescription})[tab.value])
+const actionDescriptions=computed(()=>({annotation:m.value.annotationDescription,dispute:m.value.disputeDescription,finding:m.value.findingDescription,hold:m.value.holdDescription,release:m.value.releaseDescription,dispose:m.value.disposeDescription,checkpoint:m.value.checkpointDescription,activate:m.value.activateDescription,retire:m.value.retireDescription,anchor:m.value.anchorDescription,retention:m.value.retentionDescription,import:m.value.importDescription,'transfer-proposal':m.value.transferDescription}) as Record<string,string>)
+const actionLabels=computed(()=>Object.fromEntries(actions.map(a=>[a,m.value[actionKeys[a]!]])))
+const health=computed(()=>result.value?.status==='observed'&&'activeHolds' in result.value&&'accepted' in result.value&&'definitions' in result.value?result.value:null)
+const metrics=computed(()=>[{label:m.value.acceptedEvidence,value:health.value?fmt(health.value.accepted):'—'},{label:m.value.activeHolds,value:health.value?fmt(health.value.activeHolds):'—'},{label:m.value.registeredDefinitions,value:health.value?fmt(health.value.definitions):'—'}])
+const statusLabel=computed(()=>status.value==='observed'?m.value.observed:status.value==='verified'?m.value.verified:status.value==='not-checked'?m.value.notChecked:status.value)
 const sourceLabels=computed(()=>Object.fromEntries(props.sources.map(s=>[s.id,s.label])))
 const tone=computed<'success'|'neutral'|'error'|'warning'>(()=>['failed','rejected'].includes(status.value)?'error':['unknown','incomplete','uncertain','unavailable'].includes(status.value)?'warning':['verified','verified-prefix','accepted','witnessed'].includes(status.value)?'success':'neutral')
 const evidenceRows=computed(()=>records.value.flatMap(r=>'evidenceId' in r&&typeof r.evidenceId==='string'?[{...r,evidenceId:r.evidenceId,receipt:fmt('receivedAt' in r?r.receivedAt:null)}]:[]))
@@ -46,9 +52,15 @@ function fmt(value:unknown):string{
  if(typeof value==='object')return Object.entries(value).map(([k,v])=>k+': '+fmt(v)).join(' · ')
  return '—'
 }
-function clear(){generation++;busy.value=false;failure.value=false;result.value=null;after.value=0;selected.value='';confirmed.value=false;operation.value='';requestId.value=''}
-watch([source,tab,()=>props.purpose],clear)
-watch(()=>props.sources,()=>{if(!props.sources.some(s=>s.id===source.value))source.value=props.sources.length===1?props.sources[0]!.id:'';clear()},{deep:true})
+function resetCommand(){confirmed.value=false;operation.value='';requestId.value='';reference.value='';reason.value='';version.value=1;effectiveAt.value='';first.value=1;last.value=1;provider.value='';packageDigest.value=''}
+function clear(){generation++;busy.value=false;failure.value=false;result.value=null;after.value=0;selected.value='';resetCommand()}
+let mounted=false
+const refresh=()=>invoke({operation:'health',input:{source:source.value}})
+function resetView(){clear();if(mounted&&tab.value==='dashboard'&&source.value)void refresh()}
+watch([source,tab,()=>props.purpose],resetView)
+watch(()=>props.sources,()=>{if(!props.sources.some(s=>s.id===source.value))source.value=props.sources.length===1?props.sources[0]!.id:'';else resetView()},{deep:true})
+watch(()=>props.allowCommands,allowed=>{if(!allowed&&tab.value==='controls')clear()})
+onMounted(()=>{mounted=true;if(tab.value==='dashboard'&&source.value)void refresh()})
 async function invoke(request:OperatorRequest){
  if(!source.value||!props.sources.some(s=>s.id===source.value)||busy.value)return
  const token=++generation
@@ -59,7 +71,7 @@ async function invoke(request:OperatorRequest){
 const load=()=>invoke({operation:'query',input:{...scope(),after:after.value,limit:25,...(type.value?{type:type.value}:{}),...(targetType.value?{targetType:targetType.value}:{}),...(targetId.value?{targetId:targetId.value}:{}),...(actorId.value?{actorId:actorId.value}:{})}})
 function page(cursor:number){after.value=cursor;void load()}
 function showDetail(id:string){selected.value=id;void invoke({operation:'detail',input:{...scope(),evidenceId:id}})}
-function choose(value:string){operation.value=value;confirmed.value=false;requestId.value=globalThis.crypto.randomUUID()}
+function choose(value:string){resetCommand();if(!actions.some(a=>a===value))return;operation.value=value;requestId.value=globalThis.crypto.randomUUID()}
 async function command(){
  if(!props.allowCommands||!confirmed.value||!requestId.value||busy.value)return
  const s=scope(),id=requestId.value,k=operation.value
@@ -81,59 +93,68 @@ function download(){
 
 <template>
  <UiSurface as="section" :bordered="false" class="audit-panel gap-step-md" labelled-by="audit-title">
-  <header class="space-y-step-xs"><h1 id="audit-title" class="text-heading font-semibold">{{m.title}}</h1><p class="text-caption text-pen-muted-default">{{m.scopeNote}}</p></header>
+  <header class="space-y-step-xs"><h1 id="audit-title" class="text-title font-bold wrap-anywhere">{{m.title}}</h1><p class="text-body text-pen-muted-default audit-copy">{{m.scopeNote}}</p></header>
   <nav :aria-label="m.title" class="audit-nav flex flex-wrap gap-step-xs border-b border-edge-base-default">
-   <button v-for="t in tabs" :key="t" type="button" :aria-pressed="tab===t" class="audit-tab flex items-center gap-step-xs px-step-sm py-step-xs rounded-t-control focus-visible:outline-focus focus-visible:outline-offset-focus focus-visible:outline-edge-base-focus" :class="tab===t?'bg-fill-base-selected text-pen-base-selected border-b-2 border-edge-primary-default':'text-pen-base-default hover:bg-fill-base-hover'" @click="tab=t"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="navIcons[t]"/></svg>{{m[t]}}</button>
+   <UiButton v-for="t in tabs" :key="t" type="button" variant="quiet" touch-target :aria-pressed="tab===t" class="audit-tab gap-step-xs rounded-t-control" :class="tab===t?'border-b-2! border-edge-primary-default':''" @click="tab=t"><svg aria-hidden="true" focusable="false" class="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path :d="navIcons[t]"/></svg><span class="wrap-anywhere">{{m[t]}}</span></UiButton>
   </nav>
   <UiWorkspace>
-   <template #toolbar><div class="audit-fields gap-step-sm"><label class="gap-step-2xs">{{m.source}}<UiSelectMenu v-model="source" :items="sources.map(s=>s.id)" :item-labels="sourceLabels" :placeholder="m.select" class="min-h-[44px] w-full"/></label></div><p v-if="!sources.length">{{m.unavailableSource}}</p></template>
-  <p v-if="!source">{{m.noSource}}</p>
+   <template #toolbar><div class="audit-scope gap-step-md">
+     <label class="gap-step-2xs">{{m.source}}<UiSelectMenu v-model="source" :items="sources.map(s=>s.id)" :item-labels="sourceLabels" :placeholder="m.select" :disabled="!sources.length" class="min-h-[44px] w-full"/></label>
+     <div v-if="tab==='dashboard'" class="flex flex-wrap gap-step-sm"><UiButton touch-target variant="secondary" :disabled="busy||!source" @click="refresh">{{m.refresh}}</UiButton></div>
+    </div><p v-if="!sources.length" role="status">{{m.unavailableSource}}</p></template>
+  <p v-if="!source" role="status">{{m.noSource}}</p>
   <template v-else>
-   <div v-if="tab==='dashboard'" class="space-y-step-sm"><h2 class="font-semibold">{{m.dashboard}}</h2><UiButton touch-target type="button" :disabled="busy" @click="invoke({operation:'health',input:{source}})">{{m.load}}</UiButton></div>
+   <div class="space-y-step-xs"><h2 class="text-heading font-bold wrap-anywhere">{{m[tab]}}</h2><p class="text-body text-pen-muted-default audit-copy">{{sectionDescription}}</p></div>
+   <div v-if="tab==='dashboard'" class="space-y-step-md">
+    <dl class="audit-fields audit-metrics gap-step-md"><UiSurface v-for="metric in metrics" :key="metric.label" as="div" class="min-w-0"><dt class="text-caption text-pen-muted-default wrap-anywhere">{{metric.label}}</dt><dd class="text-title font-semibold tabular-nums wrap-anywhere">{{metric.value}}</dd></UiSurface></dl>
+    <div class="audit-fields audit-metrics gap-step-md"><UiSurface as="div" class="space-y-step-sm"><h3 class="font-semibold">{{m.integrity}}</h3><p><UiBadge tone="neutral">{{m.notChecked}}</UiBadge></p><p class="text-body text-pen-muted-default">{{m.integrityHint}}</p><UiButton touch-target variant="secondary" @click="tab='integrity'">{{m.openIntegrity}}</UiButton></UiSurface><UiSurface as="div" class="space-y-step-sm"><h3 class="font-semibold">{{m.evidence}}</h3><p class="text-body text-pen-muted-default">{{m.evidenceHint}}</p><UiButton touch-target variant="secondary" @click="tab='evidence'">{{m.openEvidence}}</UiButton></UiSurface></div>
+    <p class="text-body text-pen-muted-default audit-copy">{{m.healthLimit}}</p>
+   </div>
    <div v-else-if="tab==='evidence'" class="space-y-step-md">
-    <h2 class="font-semibold">{{m.evidence}}</h2>
-    <form class="audit-fields gap-step-sm" @submit.prevent="page(0)">
-     <label>{{m.type}}<UiInput v-model="type" class="min-h-[44px] w-full" /></label>
-     <label>{{m.targetType}}<UiInput v-model="targetType" class="min-h-[44px] w-full" /></label>
-     <label>{{m.targetId}}<UiInput v-model="targetId" class="min-h-[44px] w-full" /></label>
-     <label>{{m.actorId}}<UiInput v-model="actorId" class="min-h-[44px] w-full" /></label>
+    <form class="audit-fields gap-step-md" @submit.prevent="page(0)">
+     <label class="gap-step-2xs">{{m.type}}<UiInput v-model="type" type="search" maxlength="128" class="min-h-[44px] w-full" /></label>
+     <label class="gap-step-2xs">{{m.targetType}}<UiInput v-model="targetType" type="search" maxlength="128" class="min-h-[44px] w-full" /></label>
+     <label class="gap-step-2xs">{{m.targetId}}<UiInput v-model="targetId" type="search" maxlength="128" class="min-h-[44px] w-full" /></label>
+     <label class="gap-step-2xs">{{m.actorId}}<UiInput v-model="actorId" type="search" maxlength="128" class="min-h-[44px] w-full" /></label>
      <UiButton touch-target type="submit" :disabled="busy">{{m.filter}}</UiButton>
     </form>
-    <div class="flex flex-wrap gap-step-sm"><UiButton touch-target type="button" :disabled="busy" @click="page(0)">{{m.previous}}</UiButton><UiButton touch-target type="button" :disabled="busy||next===null" @click="next!==null&&page(next)">{{m.next}}</UiButton></div>
+    <div class="flex flex-wrap gap-step-sm"><UiButton touch-target variant="secondary" :disabled="busy||after===0&&!selected" @click="page(0)">{{m.previous}}</UiButton><UiButton touch-target variant="secondary" :disabled="busy||next===null" @click="next!==null&&page(next)">{{m.next}}</UiButton><UiButton v-if="selected" touch-target variant="secondary" :disabled="busy" @click="selected='';load()">{{m.backToEvidence}}</UiButton></div><p v-if="!result&&!busy&&!failure" class="text-body text-pen-muted-default">{{m.queryPrompt}}</p>
    </div>
-   <div v-else-if="tab==='integrity'" class="space-y-step-sm"><h2 class="font-semibold">{{m.integrity}}</h2><p>{{m.verificationUnknown}}</p><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'verify',input:{source}})">{{m.verify}}</UiButton><UiButton touch-target :disabled="busy" @click="invoke({operation:'coverage',input:{source}})">{{m.coverage}}</UiButton><UiButton touch-target :disabled="busy" @click="invoke({operation:'verifyAnchor',input:scope()})">{{m.witness}}</UiButton></div></div>
-   <div v-else-if="tab==='definitions'"><h2 class="font-semibold">{{m.definitions}}</h2><UiButton touch-target :disabled="busy" @click="invoke({operation:'catalogue',input:scope()})">{{m.catalogue}}</UiButton></div>
-   <div v-else-if="tab==='review'"><h2 class="font-semibold">{{m.review}}</h2><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'review',input:{source,limit:50}})">{{m.reviewHistory}}</UiButton><UiButton touch-target :disabled="busy||next===null" @click="next!==null&&invoke({operation:'review',input:{source,after:next,limit:50}})">{{m.next}}</UiButton></div></div>
-   <div v-else-if="tab==='portability'" class="space-y-step-sm"><h2 class="font-semibold">{{m.portability}}</h2><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'exchanges',input:scope()})">{{m.exchanges}}</UiButton><UiButton touch-target v-if="allowCommands" :disabled="busy" @click="invoke({operation:'exportEvidence',input:{...scope(),limit:100}})">{{m.export}}</UiButton><UiButton touch-target v-if="allowCommands" :disabled="busy" @click="invoke({operation:'attest',input:scope()})">{{m.attest}}</UiButton><UiButton touch-target v-if="receiptResult" @click="download">{{m.exportFile}}</UiButton></div></div>
+   <div v-else-if="tab==='integrity'" class="space-y-step-sm"><p>{{m.verificationUnknown}}</p><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'verify',input:{source}})">{{m.verify}}</UiButton><UiButton touch-target :disabled="busy" @click="invoke({operation:'coverage',input:{source}})">{{m.coverage}}</UiButton><UiButton touch-target :disabled="busy" @click="invoke({operation:'verifyAnchor',input:scope()})">{{m.witness}}</UiButton></div></div>
+   <div v-else-if="tab==='definitions'"><UiButton touch-target :disabled="busy" @click="invoke({operation:'catalogue',input:scope()})">{{m.catalogue}}</UiButton></div>
+   <div v-else-if="tab==='review'"><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'review',input:{source,limit:50}})">{{m.reviewHistory}}</UiButton><UiButton touch-target :disabled="busy||next===null" @click="next!==null&&invoke({operation:'review',input:{source,after:next,limit:50}})">{{m.next}}</UiButton></div></div>
+   <div v-else-if="tab==='portability'" class="space-y-step-sm"><div class="flex flex-wrap gap-step-sm"><UiButton touch-target :disabled="busy" @click="invoke({operation:'exchanges',input:scope()})">{{m.exchanges}}</UiButton><UiButton touch-target v-if="allowCommands" :disabled="busy" @click="invoke({operation:'exportEvidence',input:{...scope(),limit:100}})">{{m.export}}</UiButton><UiButton touch-target v-if="allowCommands" :disabled="busy" @click="invoke({operation:'attest',input:scope()})">{{m.attest}}</UiButton><UiButton touch-target v-if="receiptResult" @click="download">{{m.exportFile}}</UiButton></div></div>
    <div v-else-if="tab==='controls'" class="space-y-step-md">
-    <h2 class="font-semibold">{{m.controls}}</h2>
-    <p v-if="!allowCommands">{{m.notSelected}}</p>
-    <form v-else class="space-y-step-md" @submit.prevent="command">
-     <label>{{m.action}}<select :value="operation" class="block w-full border border-edge-input-default bg-fill-input-default rounded-md p-2" @change="choose(($event.target as HTMLSelectElement).value)"><option value="">{{m.notSelected}}</option><option v-for="a in actions" :key="a" :value="a">{{m[actionKeys[a]!]}}</option></select></label>
-     <template v-if="operation">
+    <p v-if="!allowCommands" class="text-body">{{m.commandsUnavailable}}</p>
+    <form v-else class="audit-command space-y-step-md" @submit.prevent="command">
+     <label class="gap-step-2xs">{{m.action}}<UiSelectMenu :model-value="operation" :items="actions" :item-labels="actionLabels" :placeholder="m.notSelected" :disabled="busy" class="min-h-[44px] w-full" @update:model-value="choose"/></label>
+     <p v-if="!operation" class="text-body text-pen-muted-default">{{m.chooseCommand}}</p>
+     <fieldset v-else class="audit-fields gap-step-md rounded-panel border border-edge-base-default p-step-md" :disabled="busy">
+      <legend class="px-step-xs text-heading font-semibold wrap-anywhere">{{actionLabels[operation]}}</legend>
+      <p class="audit-wide text-body text-pen-muted-default">{{actionDescriptions[operation]}}</p>
       <label v-if="['annotation','dispute','finding','hold','release','dispose','import','transfer-proposal'].includes(operation)" class="block">{{m.reference}}<UiInput v-model="reference" required class="min-h-[44px] w-full" /></label>
       <label v-if="['annotation','dispute','finding','hold','release','dispose','checkpoint'].includes(operation)" class="block">{{m.reason}}<UiInput v-model="reason" required class="min-h-[44px] w-full" /></label>
       <template v-if="operation==='checkpoint'"><label>{{m.first}}<input v-model.number="first" type="number" min="1" required></label><label>{{m.last}}<input v-model.number="last" type="number" min="1" required></label></template>
       <template v-if="operation==='activate'||operation==='retire'"><label class="block">{{m.type}}<UiInput v-model="type" required class="min-h-[44px] w-full" /></label><label>{{m.version}}<input v-model.number="version" type="number" min="1" required></label><label class="block">{{m.effectiveAt}}<UiInput v-model="effectiveAt" required placeholder="2026-12-05T15:00:00.000Z" class="min-h-[44px] w-full" /></label></template>
       <template v-if="operation==='import'||operation==='transfer-proposal'"><label class="block">{{m.provider}}<UiInput v-model="provider" required class="min-h-[44px] w-full" /></label><label class="block">{{m.packageDigest}}<UiInput v-model="packageDigest" required pattern="[a-f0-9]{64}" class="min-h-[44px] w-full" /></label></template>
-      <p>{{m.requestId}}: {{requestId}}</p><label class="flex gap-2"><input v-model="confirmed" type="checkbox" required>{{m.confirm}}</label>
-      <UiButton touch-target type="submit" :disabled="busy||!confirmed">{{m.execute}}</UiButton>
-     </template>
+      <p class="audit-wide text-caption wrap-anywhere">{{m.requestId}}: {{requestId}}</p><label class="audit-wide audit-confirm gap-step-sm"><input v-model="confirmed" type="checkbox" required class="size-5 shrink-0 focus-visible:outline-focus focus-visible:outline-offset-focus focus-visible:outline-edge-base-focus">{{m.confirm}}</label>
+      <div class="audit-wide flex flex-wrap gap-step-sm"><UiButton touch-target type="submit" :variant="operation==='dispose'?'danger':'primary'" :disabled="busy||!confirmed">{{m.execute}}</UiButton><UiButton touch-target variant="secondary" :disabled="busy" @click="resetCommand">{{m.cancel}}</UiButton></div>
+     </fieldset>
     </form>
    </div>
-   <p v-if="busy" role="status">{{m.loading}}</p><p v-if="failure" role="alert">{{m.unavailable}}</p>
-   <section v-if="result" aria-live="polite" :aria-label="m.result" class="space-y-step-md border border-edge-base-default rounded-lg p-3">
-    <h2 class="font-semibold">{{m.result}}</h2><p>{{m.status}}: <UiBadge :tone="tone">{{status}}</UiBadge></p><p>{{m.outcomeNote}}</p>
-    <dl class="space-y-step-sm"><div v-for="[key,value] in data" :key="key" class="break-all"><dt class="font-medium">{{key}}</dt><dd>{{fmt(value)}}</dd></div></dl>
+   <p v-if="busy" role="status" class="text-body">{{tab==='controls'?m.commandPending:m.loading}}</p><p v-if="failure" role="alert" class="text-body text-pen-error-default">{{m.unavailable}}</p>
+   <UiSurface v-if="result" as="section" aria-live="polite" :aria-label="m.result" class="space-y-step-md min-w-0">
+    <div class="flex flex-wrap items-center gap-step-sm"><h3 class="text-heading font-semibold">{{m.result}}</h3><UiBadge :tone="tone">{{statusLabel}}</UiBadge></div><p class="text-body text-pen-muted-default audit-copy">{{m.outcomeNote}}</p>
+    <details v-if="data.length" :open="!!selected||tab==='integrity'||tab==='controls'" class="min-w-0"><summary class="min-h-[44px] cursor-pointer py-step-sm font-medium focus-visible:outline-focus focus-visible:outline-offset-focus focus-visible:outline-edge-base-focus">{{m.technicalDetails}}</summary><dl class="audit-fields gap-step-md"><div v-for="[key,value] in data" :key="key" class="min-w-0 wrap-anywhere"><dt class="font-medium">{{key}}</dt><dd>{{fmt(value)}}</dd></div></dl></details>
     <UiEmptyState v-if="'records' in result&&!records.length&&status==='ok'" :title="m.empty"/>
     <UiTable v-if="tab==='evidence'&&evidenceRows.length" :data="evidenceRows" :columns="evidenceColumns" :label="m.evidence" row-key="evidenceId"><template #cell="{row,column,text}"><UiButton v-if="column.accessorKey==='evidenceId'" touch-target variant="link" @click="showDetail(row.evidenceId)">{{text}}</UiButton><UiBadge v-else-if="column.accessorKey==='disposition'">{{text}}</UiBadge><span v-else>{{text}}</span></template></UiTable>
     <ul v-if="records.length&&!(tab==='evidence'&&evidenceRows.length)" class="space-y-step-sm">
-     <li v-for="(item,i) in records" :key="i" class="border border-edge-base-default rounded-md p-3 break-all">
+     <li v-for="(item,i) in records" :key="i" class="border border-edge-base-default rounded-panel p-step-md wrap-anywhere">
       <dl class="grid gap-1"><div v-for="(value,key) in item" :key="key"><dt class="font-medium">{{key}}</dt><dd>{{fmt(value)}}</dd></div></dl>
       <UiButton touch-target v-if="tab==='evidence'&&'evidenceId' in item&&typeof item.evidenceId==='string'" @click="showDetail(item.evidenceId)">{{m.detail}}</UiButton>
      </li>
     </ul>
-   </section>
+   </UiSurface>
   </template>
   <p class="text-caption text-pen-muted-default">{{m.noCache}}</p>
   </UiWorkspace>
@@ -142,8 +163,18 @@ function download(){
 
 <style scoped>
 .audit-panel{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+.audit-panel > *,.audit-fields > *,.audit-scope > *{min-width:0;max-width:100%}
+.audit-copy{max-inline-size:75ch;overflow-wrap:anywhere}
+.audit-scope{display:flex;flex-wrap:wrap;align-items:end}
+.audit-scope > label{flex:0 1 24rem;inline-size:100%}
 .audit-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));align-items:end;min-inline-size:0}
+.audit-metrics{align-items:stretch}
 .audit-tab{min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere}
+.audit-command{max-inline-size:52rem}
+.audit-wide{grid-column:1/-1}
 label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%;overflow-wrap:anywhere}
+.audit-confirm{display:flex;align-items:center;min-height:44px}
 .audit-panel :deep(dd){overflow-wrap:anywhere;min-width:0}
+.audit-panel :deep(td){overflow-wrap:anywhere}
+.audit-panel input[type=number]{min-height:44px;inline-size:100%;max-inline-size:100%;font:inherit}
 </style>
