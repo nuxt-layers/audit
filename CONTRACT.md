@@ -211,7 +211,7 @@ interface AuditOptions<E> {
 }
 ```
 
-`not-required` must mean that governing policy confirmably requires no procedure; an unknown or unreachable policy is `unavailable`.
+`not-required` must mean that governing policy confirmably requires no procedure; an unknown or unreachable policy is `unavailable`. Unattended retention never accepts it.
 
 ```ts
 interface WitnessPort {
@@ -749,7 +749,7 @@ has digest `40c1affaff944501d6c6319179fa08bf25ffed717c8b1e9ae7806317d47b876c`. I
 | `audit.verify`, `audit.coverage` | 24 h per active stream | Segmented checks at a fixed cutoff |
 | `audit.anchor` | 24 h when enabled | Witness a committed prefix |
 
-Unattended retention uses a workload identity and needs both `audit.retention.run` and `audit.dispose`. A provider that never grants a critical permission to a service identity refuses each candidate; nothing is disposed of and the items are reported overdue.
+Unattended retention uses a workload identity holding `audit.retention.run`, never `audit.dispose`. It disposes of an item only under a current, separately approved disposition authority bound to the exact retention policy revision: `approvals.verify` for operation `retention` must return `approved` with that revision in `policyRefs`; `not-required` is not enough. Eligibility, verified time, holds and residual policy are still checked per item. Absent or unverifiable authority refuses disposal and the item is reported overdue. A human caller of `retention` also needs `audit.dispose`.
 
 **Timeouts, degradation and recovery.** Local calls have a 2-second deadline, provider calls 10 seconds, worker slices 30 seconds and long jobs 24 hours. When a dependency is missing, only operations that stay valid continue: for example, permitted reads while admission policy is unavailable. If required control evidence cannot be committed, disclosure and success are withheld; a denial stays denied. Startup validates resources, migrations, profile versions, definitions, policy, time evidence and recovery state. After restore, Audit reconciles source watermarks, outboxes, dispositions and witnesses before use, never revives erased content or revoked access, and reports unrecovered custody as an explicit gap.
 
@@ -873,9 +873,9 @@ Distinct grants, not role names; `+` requires all. Every permission is denied un
 | `audit.review.read` | `audit.review:read` | high | `review`, `getReview` |
 | `audit.preserve` | `audit:preserve` | critical | `hold`, `release` |
 | `audit.preserve.read` | `audit.preserve:read` | high | `listHolds` |
-| `audit.dispose` | `audit:dispose` | critical | `dispose`; with `audit.retention.run`, `retention` |
+| `audit.dispose` | `audit:dispose` | critical | `dispose`; `retention` by a human caller |
 | `audit.disposition.read` | `audit.disposition:read` | high | `listDispositions` |
-| `audit.retention.run` | `audit.retention:run` | high, service | `retention` |
+| `audit.retention.run` | `audit.retention:run` | high, service | `retention`, under an approved disposition authority |
 | `audit.export` | `audit:export` | critical | `exportEvidence`, `getExport` |
 | `audit.import` | `audit:import` | high | `importEvidence` with `audit.exchange` |
 | `audit.exchange` | `audit:exchange` | critical | `exchange`, `importEvidence`, `activateAuthority` |
