@@ -44,7 +44,7 @@ Use the accepted `master` revision and commit the lockfile. The package is compi
 | `@nuxt-layers/audit/migrate` | `migrateAudit` | Deployment only |
 | `@nuxt-layers/audit/migrations/*` | Ordered SQL migrations | Deployment only |
 | `@nuxt-layers/audit/testing` | `createAuditSubstitute` | Tests only |
-| `@nuxt-layers/audit/operator-server` | `createAuditOperator` | Server only |
+| `@nuxt-layers/audit/operator-server` | `createAuditOperator`, `createAuditOperatorHttp` | Server only |
 | `@nuxt-layers/audit/operator-contract` | Operator bridge types | Types only |
 | `@nuxt-layers/audit/operator` | `AuditOperator` component source | Nuxt |
 | `@nuxt-layers/audit/operator-messages` | `auditMessages` (en-GB) | Any environment |
@@ -647,7 +647,8 @@ export interface AuditDiagnostic {
   operation: Code; correlationId?: Id; attributes?: Readonly<Record<Code, number | boolean | Code>>
 }
 export interface AuditMeasurement { name: Code; value: number; unit: Code; labels: Readonly<Record<string, Code>> }
-export type OperatorResult = { ok: true; result: unknown } | { ok: false; failure: ErrorResult }
+export type OperatorRequest = { [K in AuditHttpOperation]: { operation: K; input: Parameters<Audit<never>[K]>[1] } }[AuditHttpOperation]
+export type OperatorResult = Awaited<ReturnType<Audit<never>[AuditHttpOperation]>> | { status: 'rejected' | 'unavailable'; failure: ErrorResult }
 
 export type AuditHttpOperation = 'catalogue' | 'changeDefinition' | 'getPolicy' | 'query' | 'resourceQuery' | 'detail'
   | 'verify' | 'anchor' | 'verifyAnchor' | 'recordCheckpoint' | 'coverage' | 'openReview'
@@ -665,6 +666,12 @@ export type AuditClient = { [K in AuditHttpOperation]: (input: Parameters<Audit<
 export function createAuditClient(o: { baseUrl: string; fetch?: typeof fetch; headers?: () => HeadersInit | Promise<HeadersInit>; signal?: AbortSignal }): AuditClient
 // @nuxt-layers/audit/operator-server
 export function createAuditOperator<E>(o: { audit: Audit<E>; allow(event: E, request: { operation: AuditHttpOperation; input: unknown; mode: 'read' | 'command' }): boolean | Promise<boolean> }): (event: E, request: { operation: AuditHttpOperation; input: unknown }) => Promise<OperatorResult>
+export function createAuditOperatorHttp<E>(o: {
+  operator(event: E, request: OperatorRequest): Promise<OperatorResult>
+  guard(event: E): void | Promise<void>
+  getHeader(event: E, name: string): string | undefined
+  readRawBody(event: E, maxBytes: number): string | undefined | Promise<string | undefined>
+}): (event: E) => Promise<{ statusCode: 200 | 400 | 413 | 415; body: OperatorResult }>   // missing inputs throw AUDIT_INVALID_OPERATOR_HTTP
 // @nuxt-layers/audit/testing
 export interface AuditFault {
   operation: keyof Audit<unknown>
@@ -774,7 +781,9 @@ Only an `accepted` receipt with `retained` disposition is checkpointed. After an
 
 ### Operator bridge
 
-`createAuditOperator({ audit, allow })` returns `(event, { operation, input }) => Promise<OperatorResult>` for hosts that prefer one endpoint for the optional component. `operation` is any method with an HTTP mapping and `input` its second argument. `allow(event, { operation, input, mode: 'read' | 'command' })` must return `true`; it never replaces the Audit decision. The bridge is a compatible alternative to the client, not a substitute for the HTTP mappings, and never exposes intake or worker methods.
+`createAuditOperator({ audit, allow })` returns `(event, { operation, input }) => Promise<OperatorResult>` for hosts that prefer one endpoint for the optional component. `operation` is any method with an HTTP mapping and `input` its second argument. The request is a plain object with exactly those two members; surplus members, including forged scope, are refused before policy or provider are called. The bridge takes an immutable deep snapshot of `input` before the policy decision, so the executed command is the authorised one. `allow(event, { operation, input, mode: 'read' | 'command' })` must return `true`; a refusal or exception is `AUDIT_DENIED`, and `true` never replaces the Audit decision. The bridge is a compatible alternative to the client, not a substitute for the HTTP mappings, and never exposes intake or worker methods.
+
+`createAuditOperatorHttp({ operator, guard, getHeader, readRawBody })` adds reusable JSON transport for the bridge. It registers no route. It runs `guard(event)` before reading the body; the guard throws on a denied session or origin. `readRawBody(event, maxBytes)` MUST enforce the 16,384-byte limit while reading. It returns `{ statusCode, body }`: 415 with `AUDIT_JSON_REQUIRED` for another content type; 413 with `AUDIT_BODY_LIMIT` for a missing, invalid, excessive or mismatched length; 400 with `AUDIT_INVALID_BODY` for an unreadable or malformed body; otherwise 200 with the operator result. Provider exception details are never returned. The host owns transport framing, access policy, CSRF protection and `no-store`.
 
 ### Events
 
@@ -829,6 +838,10 @@ export interface ErrorResult {
 | `INVALID_CONTROL` | invalid | warning | no | Invalid command or parameters |
 | `INVALID_OPERATOR` | invalid | error | no | Operator bridge composed without its inputs (thrown) |
 | `INVALID_OPERATOR_REQUEST` | invalid | warning | no | Malformed or unmapped operator request |
+| `INVALID_OPERATOR_HTTP` | invalid | error | no | Operator transport composed without its inputs (thrown) |
+| `JSON_REQUIRED` | invalid | warning | no | Operator transport received another content type |
+| `BODY_LIMIT` | invalid | warning | no | Missing, invalid, excessive or mismatched body length |
+| `INVALID_BODY` | invalid | warning | no | Unreadable or malformed JSON body |
 | `INVALID_SCHEMA_VERSION` | invalid | warning | no | Unsupported envelope, proof or package version |
 | `INVALID_PACKAGE` | invalid | warning | no | Malformed, oversized or inconsistent package |
 | `UNAUTHENTICATED` | unauthenticated | warning | conditional | Absent or invalid authentication |
@@ -1176,9 +1189,10 @@ The development candidate in this repository is evidence, not this contract. Tar
 | `after` sequence paging | Opaque cursors |
 | `approveLifecycle`, `approveGovernance` | `procedure` and `constraints` |
 | Failure `{status, code}` | `failure: ErrorResult` |
+| Operator bridge `record` and `retention` | `recordCheckpoint`, `recordReview`, `hold`, `release`, `dispose`; `retention` has no operator mapping |
 | Positional stored assertions and `JSON.stringify` commitments | Preserved and verified under their recorded representation; new records use the commitment above |
 
-`createAudit`, `migrateAudit`, `createAuditRelay`, `createAuditIntake`, `createAuditOperator` and the existing input codes keep their names.
+`createAudit`, `migrateAudit`, `createAuditRelay`, `createAuditIntake`, `createAuditOperator`, `createAuditOperatorHttp` and the existing input codes keep their names.
 
 ### Substitutes
 

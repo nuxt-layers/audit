@@ -4,6 +4,7 @@
 
 - Replace the development-candidate contract with the target public contract. Specification only: none of it is newly implemented.
 - Add capability, infrastructure and toolchain declarations and shared repository configuration.
+- Add bounded JSON transport and authorised request snapshots to the development candidate's operator bridge.
 
 ## 2026-12-06
 
