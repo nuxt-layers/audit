@@ -84,7 +84,7 @@ The runtime role must not own the schema or tables, hold `BYPASSRLS`, or be able
 
 ## Settings
 
-No environment variables. `settings` is one validated effective snapshot, from Configuration's public declarations when selected, otherwise supplied by composition. Missing required values block readiness of the affected mode. An invalid update never replaces a valid snapshot. Policy revocation takes effect at once. Credentials and provider references are host bindings, never settings.
+No environment variables. Each key is `audit.` followed by the name below, in Configuration's lower-case hyphenated form. `settings` is one validated effective snapshot, from Configuration's public declarations when selected, otherwise supplied by composition. Missing required values block readiness of the affected mode. An invalid update never replaces a valid snapshot. Policy revocation takes effect at once. Credentials and provider references are host bindings, never settings.
 
 Precedence: law, governing policy and protected floors first; then platform values; a tenant may tighten values it is permitted to set; a group may only tighten disclosure and limits within its tenant. No cross-tenant inheritance, no account-scoped operational settings. Installation and personal-installation contexts use platform policy, never a tenant's.
 
@@ -92,31 +92,31 @@ Precedence: law, governing policy and protected floors first; then platform valu
 |---|---|---|
 | `enabled` | `true`; cannot disable mandatory capture while a producer is enabled | platform, locked |
 | `definitions` | Required; ≤ 10,000 per installation, ≤ 1,000 active per tenant | platform/tenant, critical |
-| `requiredDefinitions` | Required protected inventory; no tier downgrade | platform/tenant, critical |
+| `required-definitions` | Required protected inventory; no tier downgrade | platform/tenant, critical |
 | `admission` | Required purpose, classification, field, actor and outcome policy references | platform or tenant, high |
-| `retentionPolicy` | Required per class: lawful schedule, region, residual and backup policy; never indefinite by default | platform or tenant, critical |
-| `disclosurePolicy` | Required purposes, classifications, recipients, restrictions; never unrestricted by default | platform or tenant; group may tighten; critical |
-| `captureTier` | Per definition, at or above the floor | platform/tenant, critical |
-| `controlledDeadlineMs` | 60,000; 1,000–300,000 | tenant, high |
-| `criticalDeadlineMs` | 2,000; 100–30,000; never extends a source deadline | tenant, critical |
-| `admissionLimit` | 100/s, burst 200; 1–10,000/s within measured capacity | platform/tenant, high |
-| `queryLimit` | 100 rows; maximum 500 | tenant, high |
-| `retentionBatch` | 25; maximum 100 | tenant, high |
-| `workerConcurrency` | 4; 1–32 | platform, high |
-| `verificationSegment` | 100,000; 1–100,000 | platform, high |
-| `providerTimeoutMs` | 10,000; 100–30,000 | platform, high |
-| `verificationInterval`, `coverageInterval`, `holdReviewInterval` | 24 h; 1 h–7 d | tenant, high |
-| `retentionInterval` | 1 h; 1 min–24 h | tenant, high |
-| `reconcileInterval` | 60 s; 1–300 s | platform/tenant, high |
-| `workDeadlineMs` | 86,400,000; 30 s–24 h | platform/tenant, high |
-| `workRetryLimit` | 8; 1–8 | platform/tenant, high |
-| `diagnosticPolicy` | Required when diagnostics are collected: classification, purpose, retention, destinations, preservation | platform/tenant, high |
-| `anchorProfile`, `anchorInterval` | Disabled; 24 h; 1 min–24 h | tenant, critical |
-| `externalAuthority` | Disabled; needs approved provider, partition, region, profile and activated revision | platform/tenant, critical |
-| `exportExpiry` | 24 h maximum; 1 min–24 h | tenant, high |
-| `capacityThresholds` | 70% warning, 85% restrict non-critical, 20% reserved for critical | platform, critical |
-| `presentationEnabled` | `false` | platform |
-| `reportSuppression` | Minimum cohort 5 for personal-sensitive aggregates | tenant, high |
+| `retention-policy` | Required per class: lawful schedule, region, residual and backup policy; never indefinite by default | platform or tenant, critical |
+| `disclosure-policy` | Required purposes, classifications, recipients, restrictions; never unrestricted by default | platform or tenant; group may tighten; critical |
+| `capture-tier` | Per definition, at or above the floor | platform/tenant, critical |
+| `controlled-deadline-ms` | 60,000; 1,000–300,000 | tenant, high |
+| `critical-deadline-ms` | 2,000; 100–30,000; never extends a source deadline | tenant, critical |
+| `admission-limit` | 100/s, burst 200; 1–10,000/s within measured capacity | platform/tenant, high |
+| `query-limit` | 100 rows; maximum 500 | tenant, high |
+| `retention-batch` | 25; maximum 100 | tenant, high |
+| `worker-concurrency` | 4; 1–32 | platform, high |
+| `verification-segment` | 100,000; 1–100,000 | platform, high |
+| `provider-timeout-ms` | 10,000; 100–30,000 | platform, high |
+| `verification-interval`, `coverage-interval`, `hold-review-interval` | 24 h; 1 h–7 d | tenant, high |
+| `retention-interval` | 1 h; 1 min–24 h | tenant, high |
+| `reconcile-interval` | 60 s; 1–300 s | platform/tenant, high |
+| `work-deadline-ms` | 86,400,000; 30 s–24 h | platform/tenant, high |
+| `work-retry-limit` | 8; 1–8 | platform/tenant, high |
+| `diagnostic-policy` | Required when diagnostics are collected: classification, purpose, retention, destinations, preservation | platform/tenant, high |
+| `anchor-profile`, `anchor-interval` | Disabled; 24 h; 1 min–24 h | tenant, critical |
+| `external-authority` | Disabled; needs approved provider, partition, region, profile and activated revision | platform/tenant, critical |
+| `export-expiry` | 24 h maximum; 1 min–24 h | tenant, high |
+| `capacity-thresholds` | 70% warning, 85% restrict non-critical, 20% reserved for critical | platform, critical |
+| `presentation-enabled` | `false` | platform |
+| `report-suppression` | Minimum cohort 5 for personal-sensitive aggregates | tenant, high |
 
 `getPolicy` returns the effective values, revisions and coverage limitations. Changing generic settings is Configuration's operation; Audit refuses to mutate Configuration values and owns definition, assurance and authority commands.
 
@@ -191,7 +191,7 @@ interface AuditOptions<E> {
   readTime?(): Promise<TimeObservation>
   definitions: readonly AuditEventDefinition[]
   requiredDefinitions: readonly { source: string; type: string; version: number; minimumTier: CaptureTier }[]
-  settings: AuditSettings                               // keys of the Settings table without the `audit.` prefix
+  settings: AuditSettings                               // keyed by the Settings table names, e.g. 'query-limit'
   admit(input: { producer: Producer; definition: AuditEventDefinition; assertion: AuditAssertion; receiptTime: TimeObservation }):
     Promise<{ allowed: boolean; policyRefs: PolicyRef[]; region: string; retainUntil: string; requireVerifiedTime: boolean }>
   approvals: {
