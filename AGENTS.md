@@ -14,7 +14,7 @@ Audit takes custody of attributable evidence and governs its verification, revie
 
 - Implement [CONTRACT.md](CONTRACT.md) in full: exports, types, operations, HTTP API, events, errors, settings, permissions, screens, limits and the contract substitute. Change the contract first, with approval, when behaviour must differ.
 - Keep the core framework-independent TypeScript. Nuxt and Vue belong only to the optional presentation entries.
-- Existing code is evidence, not authority: keep what conforms, and do not preserve an interface only because it exists. Never edit an applied migration; add a new one.
+- Existing code is evidence, not authority: keep what conforms, but keep the contract's [earlier surface](CONTRACT.md#earlier-surface) working until its removal is approved. Never edit an applied migration; add a new one.
 - Keep `capability.json`, `infrastructure-requirements.json`, `toolchain.json`, package exports, [STORAGE-REGISTER.md](STORAGE-REGISTER.md), help and en-GB messages consistent with the contract.
 - Do not invent a provider interface whose contract is unpublished. Depend on the port in the contract and record what needs reconciliation.
 

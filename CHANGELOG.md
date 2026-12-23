@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Kept the earlier public surface supported beside the target contract, and added a control-evidence intake adapter.
 - Published the target public contract, capability, infrastructure and toolchain declarations. Documentation only; no code changed.
 - Hardened the development operator bridge and added a reusable JSON transport for it.
 

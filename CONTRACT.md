@@ -40,7 +40,7 @@ The dependency follows the accepted `master`; the host lockfile records the comm
 | `@nuxt-layers/audit/contracts` | Any | Types, constants, JSON Schemas (Draft 2020-12, closed objects), `auditResourceId`, `auditPermissions` |
 | `@nuxt-layers/audit/client` | Any | `createAuditClient` typed HTTP client |
 | `@nuxt-layers/audit/http` | Server | `createAuditHttpHandler` |
-| `@nuxt-layers/audit/relay` | Server | `createAuditRelay`, `createAuditIntake` |
+| `@nuxt-layers/audit/relay` | Server | `createAuditRelay`, `createAuditIntake`, `createAuditControlIntake` |
 | `@nuxt-layers/audit/migrate` | Server | `migrateAudit` |
 | `@nuxt-layers/audit/errors` | Any | `auditErrorCatalogue` |
 | `@nuxt-layers/audit/settings` | Any | `auditSettingDeclarations`, `validateAuditSetting` |
@@ -50,10 +50,13 @@ The dependency follows the accepted `master`; the host lockfile records the comm
 | `@nuxt-layers/audit/nuxt` | Nuxt | Optional presentation layer |
 | `@nuxt-layers/audit/operator`, `/operator-messages`, `/operator-server`, `/operator-contract` | Mixed | Compatibility operator component, its messages, server bridge and types |
 | `@nuxt-layers/audit/tailwind.css` | Nuxt | Tailwind source registration |
+| `@nuxt-layers/audit/migrations/*.sql` | Server | `001-initial.sql`, `002-lifecycle.sql`, `003-control-integrity.sql`, `004-governed-disposition.sql`, `005-taxonomy.sql`, `006-governance.sql`, `007-import-links.sql`, `008-import-provenance.sql` (applied migrations, never edited) |
 
 Nothing else is public. Only the optional Nuxt entries depend on Nuxt 4.6+, Vue, `@nuxt-layers/ui` and `@nuxt-layers/theme-manager`; all four are optional peers.
 
 ### Composition
+
+The same entry points serve two surfaces, chosen by composition. Options with `installationId` give the contract described here (version 1). Options without it give the [earlier surface](#earlier-surface) (version 0), unchanged.
 
 ```ts
 import { createAudit } from '@nuxt-layers/audit'
@@ -682,6 +685,7 @@ interface Audit<E> {
   ready(): Promise<AuditHealth['readiness']>
   close(): Promise<void>                        // stop admitting, settle or persist in-flight intent
 }
+// tasks() names are 'audit:' + one of: reconcile, verify, coverage, retention, hold-review, anchor, outbox, cleanup
 type WorkOperation = 'reconcile' | 'verify' | 'coverage' | 'retention' | 'hold-review' | 'anchor' | 'export' | 'import' | 'exchange' | 'disposition' | 'report' | 'outbox' | 'cleanup'
 type WorkClaim = { claimId: Id; fence: Id; expiresAt: Instant; checkpoint?: string }
 function createAudit<E>(options: AuditOptions<E>): Audit<E>
@@ -856,9 +860,29 @@ type RelayResult =
   | { status: 'pending' | 'checkpointed' | 'checkpoint-uncertain'; receipt: AuditReceipt }
 function createAuditRelay<E>(o: { audit: Pick<Audit<E>, 'submit'>; source: SourceOutbox<E> }): { runOne(): Promise<RelayResult> }
 function createAuditIntake<E, C>(o: { audit: Pick<Audit<E>, 'submit'>; resolveClaim(claim: C): Promise<{ event: E; assertion: AuditAssertion } | null> }): (claim: C) => Promise<AuditReceipt>
+
+interface ControlEvidence {                            // a source's control-evidence relay record
+  controlId: Uuid; tenantId: Id; actorId: Id; action: Code; targetId: Id
+  reason: string; policyRevision: string; occurredAt: string; clockEvidence: string
+}
+type ControlReceipt = { state: 'accepted'; receiptId: Id } | { state: 'pending' | 'unknown' | 'refused' }
+function createAuditControlIntake<E>(o: { audit: Pick<Audit<E>, 'submit'>; source: Id; resolveEvent(evidence: ControlEvidence): Promise<E | null> }): { accept(evidence: ControlEvidence): Promise<ControlReceipt> }
 ```
 
 The source owns its outbox. Only an `accepted` receipt may be checkpointed; keep the claim and the assertion unchanged otherwise. Transport acknowledgement is not custody.
+
+`createAuditControlIntake` satisfies the Message Queue control-evidence intake port (`source: 'message-queue'`) without depending on that package. `resolveEvent` binds the producer; a missing event, or a producer whose `source`, `tenantId` or `subjectId` differs from the evidence, gives `refused`. The host registers one definition per relayed action.
+
+| Assertion | From the evidence |
+|---|---|
+| `sourceEventId` | `controlId` |
+| `type`, `action`; `version` | `<source>.<action>`; 1 |
+| `target` | `{ owner: <source>, type: '<source>.control-target', id: targetId }` |
+| `outcome` | `committed` |
+| `occurrenceTime`, `observationTime` | `occurredAt` as a canonical `Instant` |
+| `facts` | `reason` (string, at most 2,000 characters), `policyRevision`, `clockEvidence` |
+
+Receipts map as: `accepted`, including a duplicate, to `accepted` with `receiptId` = `evidenceId`; `rejected` to `refused`; `uncertain` to `unknown`; `unavailable` to `pending`.
 
 ### Events
 
@@ -1012,6 +1036,7 @@ type OperatorResult =
   | Awaited<ReturnType<Audit<unknown>[Exclude<OperatorOperation, 'record'>]>>
 ```
 
+- The bridge follows the composed surface: given a version 0 service it keeps the [earlier](#earlier-surface) request and result types, including `retention`. The rules below apply to version 1.
 - A request has exactly `operation` and `input`. `input` is flat: `source` plus the scalar fields of the operation, its command and its payload. `health`, `verify` and `coverage` accept `source` alone; the bridge uses purpose `audit.operator` and its own `requestId`. `record` maps by `kind` as in [Earlier names](#earlier-names). `retention` is not offered.
 - The bridge copies and freezes `input` before calling `allow`, then executes exactly that copy. `allow` must bind audience, scope, purpose and request security, and never replaces Audit's own decision.
 - Bridge codes: `AUDIT_INVALID_OPERATOR_REQUEST`, `AUDIT_DENIED` (also when `allow` throws), `AUDIT_UNAVAILABLE`. Composition throws `TypeError` `AUDIT_INVALID_OPERATOR` or `AUDIT_INVALID_OPERATOR_HTTP`.
@@ -1061,15 +1086,134 @@ The substitute keeps state in memory and throws unless `test: true` and the runt
 
 ### Versioning
 
-Semantic versioning of the package; the capability contract version is 1. Removing or renaming a member, changing its meaning or shape, adding a required input or port, or narrowing accepted input is breaking. Envelope `schemaVersion`, definition version, policy revision, proof profile, export `formatVersion` and error catalogue revision are versioned separately; unknown versions are refused without coercion. Accepted evidence keeps its original representation, profile and meaning across upgrades; migration adds a linked new commitment and never rewrites history. Deprecations are announced here with their replacement before removal.
+Semantic versioning of the package; the capability contract version is 1, and version 0 is the [earlier surface](#earlier-surface). Removing or renaming a member, changing its meaning or shape, adding a required input or port, or narrowing accepted input is breaking. Envelope `schemaVersion`, definition version, policy revision, proof profile, export `formatVersion` and error catalogue revision are versioned separately; unknown versions are refused without coercion. Accepted evidence keeps its original representation, profile and meaning across upgrades; migration adds a linked new commitment and never rewrites history. Deprecations are announced here with their replacement before removal.
 
 ### Acceptance
 
 A conforming implementation demonstrates, with real PostgreSQL and conforming providers: every operation and HTTP mapping with equivalent typed and HTTP effects; all fourteen families and refusal of unsafe downgrades; capture tiers, duplicates, conflicts and ambiguous commits; detection of alteration, deletion, gaps and rollback without false verification; holds, disposition, restoration and residual limits; refusal of spoofed producers, revoked authority and cross-scope access across two tenants, parent and child tenancy, two groups and a multi-account person; review, derived views and cache invalidation; portability and import identity; control evidence without recursion; scheduled work interruption and retry; the supported workload; a headless consumer within the composition limit; and, when selected, accessible screens, localisation and help. Fixtures and this substitute are not acceptance evidence.
 
+### Earlier surface
+
+The surface published before this contract (version 0) stays supported, unchanged: every entry point above that it used, the names and shapes below, its codes, its operator component and bridge, and its records. A composition without `installationId` behaves exactly as before. It is deprecated: removal needs an approved later major version after its consumers have migrated. New consumers use version 1. Migrations only add, so version 0 keeps working on a migrated database.
+
+```ts
+declare namespace AuditV0 {
+  type Caller = {tenantId:string; subjectId:string|null; assurance:unknown}
+  type Producer = Caller & {source:string; actorKind:'human'|'service'|'delegated'|'automated'|'anonymous'|'unknown'; assuranceRef?:string}
+  type Resource = {tenantId:string;type:'audit.stream';id:string;purpose?:string}|{tenantId:string;type:'audit.resource';id:string;source:string;targetType:string;purpose:string}
+  type Action = 'audit.submit'|'audit.query'|'audit.verify'|'audit.checkpoint'|'audit.preserve'|'audit.review'|'audit.review.read'|'audit.coverage'|'audit.health'|'audit.attest'|'audit.export'|'audit.dispose'|'audit.catalogue'|'audit.detail'|'audit.definition.change'|'audit.resource.query'|'audit.retention.run'|'audit.anchor'|'audit.anchor.verify'|'audit.exchange'|'audit.import'|'audit.exchange.read'
+  type CaptureTier = 'standard'|'controlled'|'critical'
+  type Outcome = 'attempted'|'denied'|'authorised'|'committed'|'failed'|'compensated'|'reversed'|'cancelled'|'unconfirmed'|'pending'
+  type Definition = {source:string;type:string;version:number;policyRevision:string;retentionClass:string;captureTier:CaptureTier;family:number;purpose:string;sensitivity:string;allowedOutcomes:readonly Outcome[];allowedActors:readonly Producer['actorKind'][];initiallyActive?:boolean}
+  type Assertion = {sourceEventId:string;type:string;version:number;targetType:string;targetId:string;outcome:Outcome;occurrenceTime:string;observationTime:string;correlation?:string;sourceSequence?:number}
+  interface Pool {connect():Promise<{query(text:string,values?:any[]):Promise<{rows:any[]}>;release():void}>}
+  interface Options<E> {
+   pool:Pool
+   resolveCaller(event:E):Caller|null|Promise<Caller|null>
+   resolveProducer(event:E):Producer|null|Promise<Producer|null>
+   decide(caller:Caller,action:Action,resource:Resource):{allowed:boolean;reason:string}|Promise<{allowed:boolean;reason:string}>
+   definitions:readonly Definition[]
+   requiredDefinitions:readonly {source:string;type:string;version:number;minimumTier:CaptureTier}[]
+   admit(input:{producer:Producer;definition:Definition;assertion:Assertion;receiptTime:string}):{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}|Promise<{allowed:boolean;reference:string;region:string;retainUntil:string;requireQualifiedTime:boolean}>
+   readTime?:()=>{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}|Promise<{time:string;quality:'qualified'|'degraded'|'unknown';reference?:string}>
+   approveGovernance?:(input:{event:E;caller:Caller;request:DefinitionChange|ExchangeRequest})=>{allowed:boolean;reference:string}|Promise<{allowed:boolean;reference:string}>
+   witness?:WitnessPort
+   externalCustody?:ExternalCustodyPort
+   now?:()=>Date
+   approveLifecycle?:(input:{event:E;caller:Caller;source:string;request:LifecycleRequest})=>Promise<{allowed:boolean;reference:string;eligibleAt?:string;dispositionReference?:string;residualMetadataAllowed?:boolean}>|{allowed:boolean;reference:string;eligibleAt?:string;dispositionReference?:string;residualMetadataAllowed?:boolean}
+  }
+  type Failure = {status:'rejected'|'uncertain'|'unavailable';code:string}
+  type Receipt = Failure | {status:'accepted';code:'AUDIT_ACCEPTED'|'AUDIT_DUPLICATE';evidenceId:string;receivedAt:string;duplicate:boolean;disposition:'retained'|'disposed'}
+  type Query = {source:string;after?:number;limit?:number}
+  type EvidenceSummary = {sequence:number;evidenceId:string;receivedAt:string} & ({disposition:'disposed'}|{disposition:'retained';type:string;version:number;outcome:Outcome;occurrenceTime:string;captureTier:CaptureTier;receiptTimeQuality:'qualified'|'degraded'|'unknown';classification:'native-assertion'|'external-assertion'})
+  type QueryResult = Failure | {status:'ok';records:EvidenceSummary[];next:number|null;disclosure:'minimised'}
+  type Verification = Failure | {status:'verified'|'failed'|'unknown'|'incomplete';disposed?:number;coverage:'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
+  interface Audit<E> {
+   submit(event:E,input:Assertion):Promise<Receipt>
+   query(event:E,request:EvidenceQuery):Promise<QueryResult>
+   verify(event:E,source:string):Promise<Verification>
+   record(event:E,request:LifecycleRequest):Promise<LifecycleReceipt>
+   review(event:E,request:Query):Promise<ReviewResult>
+   coverage(event:E,source:string):Promise<CoverageResult>
+   health(event:E,source:string):Promise<HealthResult>
+   attest(event:E,request:{source:string;purpose:string}):Promise<AttestationResult>
+   exportEvidence(event:E,request:Query&{purpose:string}):Promise<ExportResult>
+   catalogue(event:E,request:{source:string;purpose:string}):Promise<CatalogueResult>
+   detail(event:E,request:{source:string;purpose:string;evidenceId:string}):Promise<DetailResult>
+   changeDefinition(event:E,request:DefinitionChange):Promise<LifecycleReceipt>
+   resourceQuery(event:E,request:ResourceQuery):Promise<QueryResult>
+   retention(event:E,request:Query&{purpose:string}):Promise<RetentionResult>
+   anchor(event:E,request:AnchorRequest):Promise<AnchorResult>
+   verifyAnchor(event:E,request:{source:string;purpose:string}):Promise<AnchorVerification>
+   exchange(event:E,request:ExchangeRequest):Promise<ExchangeResult>
+   importEvidence(event:E,request:Omit<ExchangeRequest,'direction'>):Promise<ImportResult>
+   exchanges(event:E,request:{source:string;purpose:string;limit?:number}):Promise<ExchangeHistory>
+  }
+  function createAudit<E>(options:Options<E>):Audit<E>
+
+  type LifecycleRequest = {source:string;requestId:string;reason:string} & ({kind:'checkpoint';first:number;last:number;reference?:never}|{kind:'annotation'|'dispute'|'finding'|'hold'|'release'|'dispose';reference:string;first?:never;last?:never})
+  type LifecycleReceipt = Failure | {status:'accepted';entryId:string;recordedAt:string;duplicate:boolean}
+  type ReviewResult = Failure | {status:'ok';records:{sequence:number;entryId:string;kind:LifecycleRequest['kind']|'definition';body:(string|number|null)[];recordedAt:string}[];next:number|null}
+  type JournalVerification = {status:'verified'|'failed'|'unknown';checked?:number;headHash?:string;assurance?:'database-local-chain-only';reason?:string}
+  type CoverageResult = Failure | {status:'unknown';reason:string;journal?:JournalVerification} | {status:'covered'|'incomplete';checkpointId:string;first:number;last:number;gaps:{first:number;last:number}[];journal:JournalVerification;limitation:string}
+  type HealthResult = Failure | {status:'observed';accepted:number;activeHolds:number;definitions:number;integrity:'not-checked';coverage:'not-checked'}
+
+  type AttestationResult = Failure | {status:'recorded';statement:{id:string;source:string;purpose:string;recordedAt:string;evidence:Verification;controls:JournalVerification;assurance:'database-local-chain-only';limitations:string[]};hash:string}
+  type ExportResult = Failure | {status:'ok';manifest:{schemaVersion:1;source:string;purpose:string;recordedAt:string;after:number;cutoff:number;headHash:string|null;next:number|null;disclosure:'minimised';limitation:string};records:(EvidenceSummary&{recordHash:string})[];digest:string}
+
+  type EvidenceQuery = Query & {purpose:string;type?:string;outcome?:Outcome;targetType?:string;targetId?:string;actorId?:string;from?:string;to?:string}
+  type CatalogueResult = Failure | {status:'ok';records:(Definition&{baseline:CaptureTier|null})[];limitation:string}
+  type DetailResult = Failure | {status:'ok';evidence:EvidenceSummary&{recordHash:string};provenance: null | {source:string;subjectId:string|null;actorKind:Producer['actorKind'];assuranceRef:string|null;sourceEventId:string;targetType:string;targetId:string;observationTime:string;correlation:string|null;sourceSequence:number|null;policyRevision:string;retentionClass:string;retentionPolicyRef:string|null;retainUntil:string|null;regionRef:string|null;timeReference:string|null;family:number|null;purpose:string|null;sensitivity:string|null;external:{provider:string;reference:string;packageDigest:string;requestId:string}|null}}
+
+  type DefinitionChange={source:string;purpose:string;requestId:string;type:string;version:number;operation:'activate'|'retire';effectiveAt:string}
+  type ResourceQuery=Query&{purpose:string;targetType:string;targetId:string}
+  type RetentionResult=Failure|{status:'observed';asOf:string;results:{evidenceId:string;status:string;code:string|null}[];next:number|null}
+  type AnchorRequest={source:string;purpose:string;requestId:string}
+  type AnchorHead={kind:'evidence'|'journal'|'controls';sequence:number;hash:string}
+  type AnchorStatement={tenantId:string;source:string;requestId:string;purpose:string;actor:string;heads:AnchorHead[];evidence:'verified'|'incomplete'}
+  type ProviderReceipt={reference:string;digest:string;observedAt:string}
+  interface WitnessPort {publish(input:{statement:AnchorStatement;digest:string}):Promise<ProviderReceipt>;latest(scope:{tenantId:string;source:string}):Promise<(ProviderReceipt&{verified:boolean;requestId:string})|null>}
+  type AnchorResult=Failure|{status:'witnessed';reference:string;digest:string;heads:AnchorHead[]}
+  type AnchorVerification=Failure|{status:'unknown'|'failed';reason:string}|{status:'verified-prefix';reference:string;heads:AnchorHead[];evidence:'verified'|'incomplete';limitation:string}
+  type ExchangeRequest={source:string;purpose:string;requestId:string;direction:'import'|'export'|'transfer-proposal';provider:string;packageDigest:string;reference:string}
+  interface ExternalCustodyPort {exchange(input:ExchangeRequest&{tenantId:string;actor:string;approval:string}):Promise<ProviderReceipt&{verified:boolean}>;readAssertion?(input:{tenantId:string;source:string;provider:string;reference:string;packageDigest:string}):Promise<{verified:boolean;digest:string;assertion:Assertion}>}
+  type ExchangeResult=Failure|{status:'receipt-verified';reference:string;digest:string;classification:'external-assertion-reference'|'external-custody-receipt';authority:'unchanged'}
+
+  type ImportResult=Failure|{status:'import-observed';externalReceipt:Extract<ExchangeResult,{status:'receipt-verified'}>;localReceipt:Receipt;classification:'external-assertion';authority:'unchanged'}
+  type ExchangeHistory=Failure|{status:'ok';records:{requestId:string;kind:string;status:'receipt-recorded'|'pending-or-uncertain';reference:string|null;digest:string|null;observedAt:string|null}[];truncated:boolean}
+  type Claim<E>={claimId:string;event:E;assertion:Assertion}
+  interface SourceOutbox<E>{claim():Promise<Claim<E>|null>;checkpoint(claimId:string,receipt:Extract<Receipt,{status:'accepted'}>):Promise<{status:'recorded'|'unknown'}>}
+  type RelayResult={status:'idle'}|{status:'unavailable'|'rejected'|'uncertain';code:string}|{status:'pending'|'checkpointed'|'checkpoint-uncertain';receipt:Receipt}
+  function createAuditRelay<E>(options:{audit:Pick<Audit<E>,'submit'>;source:SourceOutbox<E>}):{runOne():Promise<RelayResult>}
+  function createAuditIntake<E,C>(options:{audit:Pick<Audit<E>,'submit'>;resolveClaim(claim:C):Promise<{event:E;assertion:Assertion}|null>}):(claim:C)=>Promise<Receipt>
+  type Scope={source:string;purpose:string}
+  type OperatorRequest=
+   | {operation:'health'|'verify'|'coverage';input:{source:string}}
+   | {operation:'query';input:EvidenceQuery}
+   | {operation:'detail';input:Scope&{evidenceId:string}}
+   | {operation:'catalogue'|'attest'|'verifyAnchor';input:Scope}
+   | {operation:'review';input:Query}
+   | {operation:'exchanges';input:Scope&{limit?:number}}
+   | {operation:'record';input:LifecycleRequest}
+   | {operation:'exportEvidence'|'retention';input:Query&Scope}
+   | {operation:'changeDefinition';input:DefinitionChange}
+   | {operation:'anchor';input:AnchorRequest}
+   | {operation:'exchange';input:ExchangeRequest}
+   | {operation:'importEvidence';input:Omit<ExchangeRequest,'direction'>}
+  type OperatorResult=Awaited<ReturnType<Audit<unknown>[OperatorRequest['operation']]>>
+
+  function createAuditOperator<E>(input:{audit:Audit<E>;allow(event:E,request:OperatorRequest&{mode:'read'|'command'}):boolean|Promise<boolean>}):(event:E,request:OperatorRequest)=>Promise<OperatorResult>
+
+  /** Host guard throws on denied session/origin; readRawBody must enforce maxBytes during transport reading. */
+  function createAuditOperatorHttp<E>(input:{operator(event:E,request:OperatorRequest):Promise<OperatorResult>;guard(event:E):void|Promise<void>;getHeader(event:E,name:string):string|undefined;readRawBody(event:E,maxBytes:number):string|undefined|Promise<string|undefined>}):(event:E)=>Promise<{statusCode:200|400|413|415;body:OperatorResult}>
+}
+```
+
+`migrateAudit` from `./migrate` serves both surfaces. Version 0 keeps these codes with their present meaning: `AUDIT_ACCEPTED`, `AUDIT_ANCHOR_INTENT_CONFLICT`, `AUDIT_APPROVAL_REQUIRED`, `AUDIT_BASELINE_UNSATISFIED`, `AUDIT_BODY_LIMIT`, `AUDIT_CONTROL_EXHAUSTED`, `AUDIT_CONTROL_UNCERTAIN`, `AUDIT_CUSTODY_UNCERTAIN`, `AUDIT_DEFINITION_CONSTRAINT`, `AUDIT_DEFINITION_RETIRED`, `AUDIT_DEFINITION_REVISION_CONFLICT`, `AUDIT_DENIED`, `AUDIT_DUPLICATE`, `AUDIT_DUPLICATE_DEFINITION`, `AUDIT_EFFECTIVE_TIME_PAST`, `AUDIT_EVIDENCE_DISPOSED`, `AUDIT_EVIDENCE_NOT_FOUND`, `AUDIT_EXTERNAL_ASSERTION_UNTRUSTED`, `AUDIT_EXTERNAL_IDENTITY_CONFLICT`, `AUDIT_EXTERNAL_UNAVAILABLE`, `AUDIT_EXTERNAL_UNCERTAIN`, `AUDIT_HOLD_NOT_FOUND`, `AUDIT_HOLD_RELEASED`, `AUDIT_IDEMPOTENCY_CONFLICT`, `AUDIT_INVALID_ASSERTION`, `AUDIT_INVALID_BASELINE`, `AUDIT_INVALID_BODY`, `AUDIT_INVALID_CLAIM`, `AUDIT_INVALID_COMPOSITION`, `AUDIT_INVALID_CONTROL`, `AUDIT_INVALID_DEFINITION`, `AUDIT_INVALID_MIGRATION_ROLE`, `AUDIT_INVALID_OPERATOR`, `AUDIT_INVALID_OPERATOR_HTTP`, `AUDIT_INVALID_OPERATOR_REQUEST`, `AUDIT_INVALID_QUERY`, `AUDIT_INVALID_RELAY`, `AUDIT_INVALID_RUNTIME_ROLE`, `AUDIT_JOURNAL_EXHAUSTED`, `AUDIT_JSON_REQUIRED`, `AUDIT_MIGRATION_DIGEST_MISMATCH`, `AUDIT_MIGRATION_FAILED`, `AUDIT_POLICY_REQUIRED`, `AUDIT_POLICY_UNAVAILABLE`, `AUDIT_PRESERVATION_HOLD`, `AUDIT_RETENTION_NOT_ELIGIBLE`, `AUDIT_SEQUENCE_CONFLICT`, `AUDIT_SEQUENCE_EXHAUSTED`, `AUDIT_SOURCE_UNAVAILABLE`, `AUDIT_TIME_UNAVAILABLE`, `AUDIT_UNAVAILABLE`, `AUDIT_UNSUPPORTED_DEFINITION`, `AUDIT_UNTRUSTED_CLAIM`, `AUDIT_UNTRUSTED_PRODUCER`, `AUDIT_WITNESS_UNAVAILABLE`, `AUDIT_WITNESS_UNCERTAIN`.
+
 ### Earlier names
 
-Hosts using earlier Audit names migrate as follows. Apart from `record` in the operator bridge, earlier names are not part of this contract.
+A host moving from version 0 to version 1 maps names as follows.
 
 | Earlier | Contract |
 |---|---|
