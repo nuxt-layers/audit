@@ -1230,3 +1230,20 @@ A host moving from version 0 to version 1 maps names as follows.
 | Failure `{ status, code }` | `{ status, error }` |
 
 Records accepted under an earlier commitment representation keep it and are labelled as such; new commitments link to them and never recompute them silently.
+
+
+### Message Queue scoped control and release evidence (target version 1)
+
+The existing createAuditControlIntake tenant-only record remains unchanged. For the full target MQ evidence, compose the existing direct submit(event, assertion) or createAuditIntake (not distributed transport), with the registered source message-queue. One registered version 1 definition per exact MQ control/action plus prior-intent; no automatic acceptance of unregistered action. Use independently verified source-bound event to resolveProducer, binding actual installation, authorising actor/executing service, authority domain and scope; never take producer from the assertion. For MQ installation records use scopeKind installation-system, authorityDomain application, actual installationId, source message-queue, no tenant/group; for tenant-owned resource use group with actual tenant and owning group. Reject any mismatch including actor, scope, action and operation identity.
+
+| AuditAssertion field | Mapping |
+|---|---|
+| sourceEventId | MQ evidence id, not controlId; separate stable UUID for prior intent and final outcome |
+| type/action/version | registered message-queue action code, version 1; prior intent has distinct definition/action suffix prior-intent |
+| target | owner message-queue, type message-queue.control-target, actual targetId and exact target revision |
+| outcome | committed → committed; refused → denied; unknown → unconfirmed; prior intent → attempted (never committed) |
+| occurrenceTime/observationTime | canonical occurredAt; assertedTimeEvidence verified instant plus Clock evidence reference |
+| correlationId | exact safe correlation where supplied |
+| facts | controlId, reasonCode, priorRevision, revision, policyRef, approvalRef if applicable, assuranceRef, clockEvidence; for export count, digest, filterDigest, format; for prior intent immutable intentDigest and requestId. Register each typed bounded fact; no payload or exported bytes. |
+
+Return accepted only for matching sourceEventId and nonempty evidenceId from committed Audit receipt (including exact duplicate); rejected → refused, unavailable/pending → pending, uncertain/malformed/mismatch → unknown. MQ checkpoints only accepted receipt with same immutable event. Prior intent is independently committed before MQ effect when policy requires, bound to exact actor, target/revision, requested action, policy and digest; MQ verifies receipt, rechecks authority and revision and records separate actual outcome; intent receipt is never proof of effect. Prior requirement cannot be replaced by a post-commit relay. If Audit fails, no effect requiring prior receipt. Recoverable mode commits source evidence with MQ effect and retries direct Audit independently. No circular dependency, no fake tenant, no Audit-owned MQ lifecycle, no assertion of business or delivery success. Independent custody/resolution remains Audit responsibility and requires real-provider acceptance later.
