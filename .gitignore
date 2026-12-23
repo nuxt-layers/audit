@@ -33,12 +33,5 @@ Thumbs.db
 # Keep lockfiles and required distribution outputs tracked.
 # Add other disposable paths only where the owner confirms they are not required.
 
-# Repository-specific requirements: packed and compiled outputs
+# Repository-specific exclusions: local package archives
 *.tgz
-dist/
-
-# Repository-specific requirements: independent consumer local secrets and build outputs
-**/.env.audit-test
-**/.nuxt/
-**/.output/
-**/node_modules/

@@ -1,30 +1,32 @@
 # Audit
 
-Accountable evidence of significant actions, decisions and outcomes: independent custody, integrity verification, review, preservation and disclosure. Audit is separate from source business authority, Logging and Observability.
+Accountable evidence custody for Nuxt Layers applications: register what must be recorded, take durable custody of attributable evidence, verify it, review it, preserve or dispose of it and export it. Audit is distinct from source business authority, Logging and Observability.
 
-This repository holds a **target contract**: the code here does not yet implement it. [CONTRACT.md](CONTRACT.md) states the current position.
+This repository holds the target contract and declarations; the development code present does not implement that contract, and nothing is released.
 
 ## Capabilities
 
-- Governed event definitions and three capture tiers.
-- Attributable custody receipts, safe replay and linked corrections.
-- Tamper-evident verification, source coverage and optional independent witness.
-- Evidence reviews, legal holds, redaction and disposal.
-- Authorised queries, reports, export, import and optional external custody.
-- A typed service, client, HTTP bindings, workers, events and an optional Nuxt workspace.
+- Versioned event definitions and idempotent intake with custody receipts.
+- Tamper-evident commitments, coverage checks and optional independent witnessing.
+- Scoped query, reviews, holds, governed disposition, import and export.
+- Framework-independent service and HTTP client, with optional Nuxt screens.
 
-## Requirements and integration
+## Installation and integration
 
-The contract requires Node.js, a PostgreSQL database with separate migration and runtime roles, trusted time evidence, and providers for authentication, identity, authorisation, time, cryptography, identifiers and error normalisation. A host supplies scoped ports and approved policy; the core works without a user interface.
+[CONTRACT.md](CONTRACT.md) is the only integration document: see *Install* and *Host passes* for composition, *Client and server functions* for operations, and *Conformance and compatibility* for building against a test substitute.
 
-Install and composition are defined in [CONTRACT.md](CONTRACT.md#install). Consumers can develop against the contract's substitute rules before an implementation exists.
+## Dependencies
+
+PostgreSQL, a caller and access-decision provider, verified time, cryptographic digests and UUID generation. Other integrations are optional. See *Contracts consumed* in the contract.
 
 ## Documents
 
-- [CONTRACT.md](CONTRACT.md): public integration contract.
-- [RESOURCES.md](RESOURCES.md): governing and external references.
-- [STORAGE-REGISTER.md](STORAGE-REGISTER.md): storage used by the code in this repository.
-- [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md): how to work here.
-- [CHANGELOG.md](CHANGELOG.md): major changes.
-
-AI-driven development follows the *Development protocol* entry in [RESOURCES.md](RESOURCES.md). MIT licensed; see [LICENSE](LICENSE).
+| Document | Holds |
+|---|---|
+| [CONTRACT.md](CONTRACT.md) | Public contract |
+| [AGENTS.md](AGENTS.md) | Instructions for implementers and agents |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
+| [STORAGE-REGISTER.md](STORAGE-REGISTER.md) | What the code stores |
+| [RESOURCES.md](RESOURCES.md) | External authorities |
+| [CHANGELOG.md](CHANGELOG.md) | Major changes |
+| [LICENSE](LICENSE) | Licence |
