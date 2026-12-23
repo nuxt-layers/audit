@@ -1230,3 +1230,8 @@ A host moving from version 0 to version 1 maps names as follows.
 | Failure `{ status, code }` | `{ status, error }` |
 
 Records accepted under an earlier commitment representation keep it and are labelled as such; new commitments link to them and never recompute them silently.
+
+## Temporal Gateway accountable evidence facet
+
+registered source temporal-gateway, exact event type and definition version 1, families 2 (access denied), 4 (binding changed), 7 (inventory access), 12/13 (worker/schedule/execution/reconciliation/recovery). Host/source selects risk/capture tier under Audit policy, mandatorily controlled/critical for required prior evidence; separate intent and outcome IDs; stable retries. Audit.submit and reconcileReceipt own custody. Technical accepted maps to authorised/committed only for the technical operation fact, never source business success; rejected maps to denied/failed as established, unknown to unconfirmed. Gate only on confirmed accepted receipt with evidenceId and applicable current policy. No duplicate Audit store.
+Use AuditAssertion with schemaVersion 1, stable sourceEventId, exact type/version/action, trusted resource target, outcome, qualified occurrence/observation instants, revision and permitted correlation; no raw payload, token or provider message. Register the exact nine Gateway evidence types at composition as defined by the Gateway architectural record; separate intent and outcome assertions, reconcile using sourceEventId and assertionFingerprint. Existing Audit signatures and capture policies unchanged. Refuse a mandatory prior gate if receipt missing, pending, rejected, uncertain or unavailable; do not claim a business effect.
