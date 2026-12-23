@@ -7,9 +7,18 @@
       "kind": "database",
       "port": "pool",
       "contract": "CONTRACT.md",
-      "compatibility": "PostgreSQL 18; pg-compatible pool; scoped migration and runtime roles",
+      "compatibility": "PostgreSQL 18; pg-compatible pool; scoped migration, runtime and recovery authority; recovery point at most 5 minutes and recovery time at most 30 minutes",
       "optional": false,
-      "failureBehavior": "No ephemeral substitution; intake uncertain and reads unavailable when custody cannot be established."
+      "failureBehavior": "No ephemeral substitution; intake is uncertain or unavailable and reads are unavailable when custody cannot be established."
+    },
+    {
+      "id": "utc-assurance",
+      "kind": "host-control",
+      "port": "readTime",
+      "contract": "CONTRACT.md",
+      "compatibility": "Read-only UTC synchronisation evidence bound to the installation, with revision, state, authentication, expiry and quality",
+      "optional": false,
+      "failureBehavior": "Absent, expired or insufficient evidence blocks admission requiring verified time, retention, hold and approval expiry, authority activation and proof."
     }
   ]
 }

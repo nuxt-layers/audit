@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "node": "26.14.0",
+  "corepack": "0.36.0",
+  "pnpm": "12.25.1",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "frameworkManaged": {},
+  "profile": "typescript",
+  "source": {
+    "repository": "nuxt-layers-test/development-tools",
+    "revision": "ccc1a524908adc5ac32a7ff92763343e7f67e19a85c7cd82021eede42391a2d7",
+    "path": "toolchain-catalogue.json"
+  }
+}
