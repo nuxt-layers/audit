@@ -118,6 +118,31 @@ Precedence: law, governing policy and protected floors first; then platform valu
 | `presentation-enabled` | `false` | platform |
 | `report-suppression` | Minimum cohort 5 for personal-sensitive aggregates | tenant, high |
 
+The snapshot and helpers have these shapes. `definitions` and `required-definitions` are passed as options of `createAudit`, so the snapshot omits them.
+
+```ts
+interface AuditSettings {                              // durations are in milliseconds
+  'enabled': boolean; 'presentation-enabled': boolean
+  'admission': PolicyRef[]
+  'retention-policy': Record<Code, { policyRef: PolicyRef; region: Code; residualPolicyRef?: PolicyRef }>   // by retention class
+  'disclosure-policy': { policyRef: PolicyRef; purpose: Code; classification: Code; recipients: Code[] }[]
+  'capture-tier': Record<string, CaptureTier>          // by definition identity "source:type:version"
+  'controlled-deadline-ms': number; 'critical-deadline-ms': number; 'provider-timeout-ms': number
+  'work-deadline-ms': number; 'work-retry-limit': number; 'worker-concurrency': number
+  'admission-limit': { perSecond: number; burst: number }
+  'query-limit': number; 'retention-batch': number; 'verification-segment': number; 'report-suppression': number
+  'verification-interval': number; 'coverage-interval': number; 'hold-review-interval': number
+  'retention-interval': number; 'reconcile-interval': number; 'anchor-interval': number; 'export-expiry': number
+  'anchor-profile': Code | null
+  'external-authority': { providerId: Id; partition: Partition; region: Code; profile: Code; revision: Revision } | null
+  'diagnostic-policy': { classification: Code; purpose: Code; retention: PolicyRef; destinations: Code[]; preservation: PolicyRef } | null
+  'capacity-thresholds': { warnPercent: number; restrictPercent: number; reservedCriticalPercent: number }
+}
+// @nuxt-layers/audit/settings
+const auditSettingDeclarations: readonly { key: `audit.${string}`; scopes: readonly ('platform' | 'tenant' | 'group')[]; risk: Risk; default?: unknown; locked: boolean; schema: object }[]
+function validateAuditSetting(key: `audit.${string}`, value: unknown): boolean
+```
+
 `getPolicy` returns the effective values, revisions and coverage limitations. Changing generic settings is Configuration's operation; Audit refuses to mutate Configuration values and owns definition, assurance and authority commands.
 
 ## Host passes
@@ -143,6 +168,7 @@ Precedence: law, governing policy and protected floors first; then platform valu
 | `witness` | For anchoring | Independent monotonic witness | `audit.witness_unavailable`; no assurance claimed |
 | `externalCustody` | For import, exchange, authority | External custody provider | Feature disabled; native custody continues |
 | `destinations` | For export to a destination | Approved export destinations | Only authenticated download |
+| `measurements` | No | Receives bounded operational measurements for Observability | Nothing is measured externally; custody unaffected |
 
 ```ts
 interface Pool {
@@ -152,6 +178,21 @@ interface Pool {
   }>
 }
 type ClockPort = { now(): string }                    // canonical UTC instant with milliseconds
+
+type AuditPermission =
+  | 'audit.submit' | 'audit.checkpoint' | 'audit.worker' | 'audit.catalogue' | 'audit.policy.read'
+  | 'audit.definition.change' | 'audit.query' | 'audit.resource.query' | 'audit.detail' | 'audit.verify'
+  | 'audit.anchor' | 'audit.anchor.verify' | 'audit.coverage' | 'audit.review' | 'audit.review.read'
+  | 'audit.preserve' | 'audit.preserve.read' | 'audit.dispose' | 'audit.disposition.read' | 'audit.retention.run'
+  | 'audit.export' | 'audit.import' | 'audit.exchange' | 'audit.exchange.read' | 'audit.authority.change'
+  | 'audit.attest' | 'audit.health' | 'audit.report.read' | 'audit.report.export' | 'audit.job.read'
+  | 'audit.job.control' | 'audit.control.read'
+
+// @nuxt-layers/audit/contracts and /errors
+import type { Catalogue } from '@nuxt-layers/error-normalisation'
+const auditPermissions: Record<AuditPermission, { name: string; resourceType: string; risk: Risk; effect: 'view' | 'change' }>
+function auditResourceId(source: Id, target: { owner: Id; type: Code; id: Id }): string
+const auditErrorCatalogue: Catalogue                  // Error Normalisation schema 1; see Errors
 
 interface Caller {
   tenantId: string | null                              // null only for installation contexts
@@ -208,6 +249,10 @@ interface AuditOptions<E> {
   witness?: WitnessPort
   externalCustody?: ExternalCustodyPort
   destinations?: readonly { id: string; region: string }[]
+  measurements?: { record(measurement: AuditMeasurement): void }     // must not block or throw
+}
+interface AuditMeasurement {                           // acceptance outcomes, latency, backlog and age, capacity, job duration, gaps, failed checks, provider readiness
+  name: Code; value: number; unit: Code; labels: Readonly<Record<string, Code>>   // bounded, scope-safe labels; no actor or resource identifiers
 }
 ```
 
@@ -257,6 +302,25 @@ Audit calls these directly through their published packages, or receives them th
 | UI, Theme Manager | Components and theme | Nuxt layers | GUI only |
 
 Observability, Reporting, Search, Notifications, Help, Localisation, Export and Caching may consume Audit's public outputs. Audit never waits on them.
+
+### Contracts provided
+
+Audit owns the information in each row except where stated. It never calls back into a consumer.
+
+| Consumer | Interface and information | Security | When unavailable | Ordering and consistency |
+|---|---|---|---|---|
+| Producing artefact or its host | `submit`, `submitBatch`, `reconcileReceipt`, relay: assertions in (source owns their meaning), receipts out | `audit.submit` for its registered source | Source keeps its own pending state and retries the same identity | Source outbox commits first; receipt order is not occurrence order |
+| Reviewers, custodians and officers | Typed, HTTP and screen operations | Explicit grants per scope | Operation refused or unavailable | Pages share one cutoff |
+| Transport and event consumers | `readOutbox`, `acknowledgeOutbox`, `relay`: events | `audit.worker` | Events remain in the outbox | At least once; per stream where causal |
+| Logging, Observability | `diagnostics`, `measurements` signals | No evidence content | Hand-off shows degraded; nothing is undone | None guaranteed |
+| Reporting, Search | `getReport` and authorised minimised query results | Reauthorised on each use | Native queries continue | Fixed cutoff; honour revocation and disposition |
+| Help, Localisation | Help topics and message catalogue | Restricted topics stay restricted | en-GB and native help remain | Versioned with the package |
+
+### Consumer obligations
+
+A producing artefact must register versioned definitions; emit from its own durable outbox, or record intent before a protected effect where its tier requires it; keep identity and content stable across retries; meet its capture tier; keep the protected outcome pending without the required receipt; never treat a queue acknowledgement as custody; and supply checkpoints where it claims coverage.
+
+A host must supply verified ports and scoped connections; register permissions and policies; schedule `tasks()` for unattended operation; expose HTTP only with server-side identity resolution; and protect and back up the database.
 
 ### Binding the shared ports
 
@@ -664,6 +728,16 @@ function createAuditClient(input: { fetch: typeof fetch; prefix?: string; header
 | `cancelJob`, `retryJob` | POST `/jobs/{id}/cancel`, `/jobs/{id}/retry` |
 | `readControlHistory` | POST `/controls/query` |
 
+```ts
+type HttpOperation =
+  | 'catalogue' | 'changeDefinition' | 'getPolicy' | 'query' | 'resourceQuery' | 'detail'
+  | 'verify' | 'anchor' | 'verifyAnchor' | 'recordCheckpoint' | 'coverage' | 'openReview'
+  | 'recordReview' | 'review' | 'getReview' | 'hold' | 'release' | 'listHolds'
+  | 'dispose' | 'listDispositions' | 'exportEvidence' | 'getExport' | 'importEvidence' | 'exchange'
+  | 'exchanges' | 'activateAuthority' | 'attest' | 'health' | 'getReport' | 'exportReport'
+  | 'getReportExport' | 'getJob' | 'listJobs' | 'cancelJob' | 'retryJob' | 'readControlHistory'
+```
+
 - A path `{id}` supplies the matching identifier; a different value in the body is refused.
 - Request bodies are closed UTF-8 JSON of at most 64 KiB with `Content-Type: application/json`.
 - State-changing requests require an `Origin` equal to `baseUrl`'s origin; otherwise 403.
@@ -1006,5 +1080,9 @@ Hosts using earlier Audit names migrate as follows. Apart from `record` in the o
 | `now`, time quality `qualified` | `clock`, `verified` |
 | `targetType`, `targetId`, `correlation` | `target`, `correlationId` |
 | `audit.stream` resource type | Resource type per permission |
+| Definition `family`, `sensitivity`, `policyRevision`, `initiallyActive` | `families`, `classification`, `policyRef`, `status` |
+| `verify`, `coverage`, `health` taking a source string | Command or read object |
+| `after` sequence paging | Opaque cursor |
+| Failure `{ status, code }` | `{ status, error }` |
 
 Records accepted under an earlier commitment representation keep it and are labelled as such; new commitments link to them and never recompute them silently.

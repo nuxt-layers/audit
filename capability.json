@@ -303,6 +303,11 @@
       "port": "destinations",
       "optional": true,
       "purpose": "Approved export destinations."
+    },
+    {
+      "port": "measurements",
+      "optional": true,
+      "purpose": "Bounded operational measurements."
     }
   ]
 }
