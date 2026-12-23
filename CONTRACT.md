@@ -995,7 +995,7 @@ A conforming implementation demonstrates, with real PostgreSQL and conforming pr
 
 ### Earlier names
 
-Hosts using earlier Audit names migrate as follows. Earlier names are not part of this contract.
+Hosts using earlier Audit names migrate as follows. Apart from `record` in the operator bridge, earlier names are not part of this contract.
 
 | Earlier | Contract |
 |---|---|
