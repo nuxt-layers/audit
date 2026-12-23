@@ -914,7 +914,34 @@ export default defineNuxtConfig({ extends: ['@nuxt-layers/ui', '@nuxt-layers/the
 
 Every component takes `client: ReturnType<typeof createAuditClient>`, `selection: ScopeSelection`, `purpose: Code` and optional `locale`, `timeZone`; detail components also take `id: Uuid`. It emits `navigate` with `{ page, id? }` and `scope-change` with a `ScopeSelection`. No slots are public.
 
-`AuditOperator` remains as a single-component compatibility surface: props `sources: { id, label }[]`, `purpose`, `invoke(request): Promise<OperatorResult>`, optional `allowCommands` (default `false`), `locale`, `timeZone`, `messages`; `createAuditOperator({ audit, allow })` is its server bridge. `OperatorRequest` is `{ operation, input }` for the operations above; `allow(event, request & { mode: 'read' | 'command' })` must bind audience, scope, purpose and request security, and never replaces Audit's own decision.
+`AuditOperator` remains as a single-component compatibility surface: props `sources: { id, label }[]`, `purpose`, `invoke(request): Promise<OperatorResult>`, optional `allowCommands` (default `false`), `locale`, `timeZone`, `messages`. `@nuxt-layers/audit/operator-server` is its server bridge and registers no route.
+
+```ts
+function createAuditOperator<E>(input: {
+  audit: Audit<E>
+  allow(event: E, request: OperatorRequest & { mode: 'read' | 'command' }): boolean | Promise<boolean>
+}): (event: E, request: OperatorRequest) => Promise<OperatorResult>
+
+function createAuditOperatorHttp<E>(input: {
+  operator(event: E, request: OperatorRequest): Promise<OperatorResult>
+  guard(event: E): void | Promise<void>                        // throws to refuse the session or origin
+  getHeader(event: E, name: string): string | undefined
+  readRawBody(event: E, maxBytes: number): string | undefined | Promise<string | undefined>   // enforces maxBytes while reading
+}): (event: E) => Promise<{ statusCode: 200 | 400 | 413 | 415; body: OperatorResult }>
+
+type OperatorRequest = { operation: OperatorOperation; input: Record<string, string | number | boolean | null> & { source: Id } }
+type OperatorOperation =
+  | 'health' | 'query' | 'detail' | 'verify' | 'coverage' | 'catalogue' | 'review' | 'exchanges' | 'verifyAnchor'   // read
+  | 'record' | 'attest' | 'exportEvidence' | 'changeDefinition' | 'anchor' | 'exchange' | 'importEvidence'          // command
+type OperatorResult =
+  | { status: 'rejected' | 'unavailable'; code: string }
+  | Awaited<ReturnType<Audit<unknown>[Exclude<OperatorOperation, 'record'>]>>
+```
+
+- A request has exactly `operation` and `input`. `input` is flat: `source` plus the scalar fields of the operation, its command and its payload. `health`, `verify` and `coverage` accept `source` alone; the bridge uses purpose `audit.operator` and its own `requestId`. `record` maps by `kind` as in [Earlier names](#earlier-names). `retention` is not offered.
+- The bridge copies and freezes `input` before calling `allow`, then executes exactly that copy. `allow` must bind audience, scope, purpose and request security, and never replaces Audit's own decision.
+- Bridge codes: `AUDIT_INVALID_OPERATOR_REQUEST`, `AUDIT_DENIED` (also when `allow` throws), `AUDIT_UNAVAILABLE`. Composition throws `TypeError` `AUDIT_INVALID_OPERATOR` or `AUDIT_INVALID_OPERATOR_HTTP`.
+- The transport runs `guard` before reading the body. It requires `Content-Type: application/json` (415 `AUDIT_JSON_REQUIRED`) and a `Content-Length` of 1–16,384 equal to the bytes read (413 `AUDIT_BODY_LIMIT`), and refuses unreadable or malformed JSON (400 `AUDIT_INVALID_BODY`). Operator results, including refusals, return 200. No exception detail is returned. The host sends `no-store` and framing protection and owns CSRF.
 
 Styling uses Theme Manager's public vocabulary and UI components only. Messages use the `audit.view.*`, `audit.status.*`, `audit.validation.*`, `audit.confirm.*`, `audit.error.*` and `audit.event.*` key families; en-GB is complete and the fallback; BCP 47 and right-to-left are supported; evidence values and source codes are never translated; original UTC and time quality stay visible. Help topics: `audit.overview`, `audit.evidence`, `audit.integrity`, `audit.definitions`, `audit.review`, `audit.retention`, `audit.portability`, `audit.operations`, `audit.reports`, `audit.capture`, `audit.integration`.
 

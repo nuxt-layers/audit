@@ -3,6 +3,7 @@
 ## 2026-12-23
 
 - Published the target public contract, capability, infrastructure and toolchain declarations. Documentation only; no code changed.
+- Hardened the development operator bridge and added a reusable JSON transport for it.
 
 ## 2026-12-06
 
