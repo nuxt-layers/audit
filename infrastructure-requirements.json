@@ -10,6 +10,16 @@
       "compatibility": "PostgreSQL 18; pg-compatible pool; scoped migration and runtime roles",
       "optional": false,
       "failureBehavior": "No ephemeral substitution; intake uncertain and reads unavailable when custody cannot be established."
+    },
+    {
+      "id": "host-utc-assurance",
+      "kind": "utc-synchronisation",
+      "port": "readTime",
+      "contract": "CONTRACT.md",
+      "compatibility": "UTC synchronisation with separate assurance evidence for each reading; host-supplied, with no direct time-protocol client in Audit",
+      "optional": true,
+      "failureBehavior": "Report time quality unknown or degraded; refuse operations that require verified time.",
+      "absenceBehavior": "Intake without a verified-time requirement continues with time quality unknown; retention, disposition, expiry and proofs that require verified time are refused."
     }
   ]
 }

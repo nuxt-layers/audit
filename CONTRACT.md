@@ -1,92 +1,983 @@
-# Audit consumer contract
+# Audit public contract
 
-Development candidate, not accepted or released. Node development baseline 26.14.0, pnpm 12.25.1, TypeScript 6.0.3. `pnpm typecheck` validates the exported declarations and minimal TypeScript consumer; `pnpm build` validates exported files and runtime JavaScript syntax (no generated runtime). The host compiles the optional Vue component. Native durable custody and lifecycle candidate.
+**Summary:** Audit takes durable custody of attributable evidence submitted by registered sources, lets authorised people verify, review, preserve, dispose of and export it, and qualifies what it cannot prove. This document is the only integration handover: consumers, implementers and test substitutes need nothing else.
+
+| Item | State |
+|---|---|
+| Contract | **Target contract**, contract version 1 (`1.0.0-target`) |
+| Implementation of this contract | None |
+| Release | None; package version `0.0.0` |
+| Verification | None against this contract |
+| Existing code | A development candidate with a narrower, incompatible surface. It does not conform to this contract and is not a supported operational dependency |
+
+"Must", "refuses" and "guarantees" state requirements on a conforming implementation. A statement that applies only in a selected mode says so. An Audit receipt establishes custody only. It never establishes factual truth, permission, procedure completion, domain success, transport delivery, legal admissibility or compliance.
+
+| Item | Value |
+|---|---|
+| Package | `@nuxt-layers/audit` |
+| Capability | `Audit`, platform classification, contract version 1 |
+| Implementation | Framework-independent TypeScript service with optional Nuxt presentation |
+| Error source, event source, setting and message namespace | `audit` |
+| Logical persistence schema | `audit` (PostgreSQL), private to Audit |
+
+Audit owns: the evidence catalogue, admission and custody receipts, accepted assertions, integrity commitments, source coverage assessments, evidence reviews, holds and disposition, disclosure records, qualified attestations, its jobs, outbox and protected control history.
+
+Audit does not own: the meaning or outcome of a source event, or the source's duty to emit it; identity, authentication, access decisions or approval procedures; legal applicability, lawful basis or rights decisions; diagnostics, telemetry or cross-domain reporting; transport, scheduling, file custody, document rendering or investigations. It never reads another owner's store, changes a source record or keeps a second copy of a source's event history.
 
 ## Install
 
-`"@nuxt-layers/audit": "github:nuxt-layers/audit#master"` is the intended dependency after acceptance. During candidate review use the exact candidate commit. Node 26.13+; ESM JavaScript runtime with TypeScript declarations, no runtime dependencies. Apply the package's exported migrations/001-initial.sql, migrations/002-lifecycle.sql, migrations/003-control-integrity.sql, migrations/004-governed-disposition.sql and migrations/005-taxonomy.sql and migrations/006-governance.sql and migrations/007-import-links.sql and migrations/008-import-provenance.sql in that order using a privileged migration connection before composing. Give the separate runtime role USAGE on audit, SELECT/INSERT on streams and evidence, UPDATE on streams, SELECT/INSERT/UPDATE on journal_heads and control_heads, SELECT/INSERT on journal, control_chain, exchanges, exchange_receipts and import_links, INSERT on attestations; grant UPDATE(assertion) on evidence only for controlled disposal; do not grant table-wide UPDATE/DELETE/TRUNCATE on evidence, journal, control_chain, attestations, exchanges, exchange_receipts, import_links or control_events. Runtime role must not own the schema or tables. Revoke inherited/default table grants that exceed the listed permissions, including TRUNCATE and DELETE; do not grant BYPASSRLS or schema CREATE. Use the scoped Infrastructure audit owner (migration/runtime identities), never a bootstrap or superuser connection.
+```json
+{ "dependencies": { "@nuxt-layers/audit": "github:nuxt-layers/audit#master" } }
+```
+
+The dependency follows the accepted `master`; the host lockfile records the commit. Node.js 26.13 or later, ESM with TypeScript declarations. No install scripts. PostgreSQL 18 through a `pg`-compatible pool.
+
+### Entry points
+
+| Import path | Runtime | Offers |
+|---|---|---|
+| `@nuxt-layers/audit` | Server | `createAudit` and every server type |
+| `@nuxt-layers/audit/contracts` | Any | Types, constants, JSON Schemas (Draft 2020-12, closed objects), `auditResourceId`, `auditPermissions` |
+| `@nuxt-layers/audit/client` | Any | `createAuditClient` typed HTTP client |
+| `@nuxt-layers/audit/http` | Server | `createAuditHttpHandler` |
+| `@nuxt-layers/audit/relay` | Server | `createAuditRelay`, `createAuditIntake` |
+| `@nuxt-layers/audit/migrate` | Server | `migrateAudit` |
+| `@nuxt-layers/audit/errors` | Any | `auditErrorCatalogue` |
+| `@nuxt-layers/audit/settings` | Any | `auditSettingDeclarations`, `validateAuditSetting` |
+| `@nuxt-layers/audit/testing` | Test only | `createAuditSubstitute` |
+| `@nuxt-layers/audit/capability` | Any | `capability.json` |
+| `@nuxt-layers/audit/i18n/en-GB.json` | Any | Message catalogue; native help ships in the package `help/` directory |
+| `@nuxt-layers/audit/nuxt` | Nuxt | Optional presentation layer |
+| `@nuxt-layers/audit/operator`, `/operator-messages`, `/operator-server`, `/operator-contract` | Mixed | Compatibility operator component, its messages, server bridge and types |
+| `@nuxt-layers/audit/tailwind.css` | Nuxt | Tailwind source registration |
+
+Nothing else is public. Only the optional Nuxt entries depend on Nuxt 4.6+, Vue, `@nuxt-layers/ui` and `@nuxt-layers/theme-manager`; all four are optional peers.
+
+### Composition
 
 ```ts
 import { createAudit } from '@nuxt-layers/audit'
-const audit = createAudit({pool, resolveCaller, resolveProducer, decide, definitions, requiredDefinitions, admit})
+import { createAuditHttpHandler } from '@nuxt-layers/audit/http'
+import { migrateAudit } from '@nuxt-layers/audit/migrate'
+
+await migrateAudit({ pool: migrationPool, runtimeRole: 'nl_audit_runtime' })
+
+const audit = createAudit({
+  installationId, pool,
+  resolveCaller, resolveProducer, resolveScope, decide,
+  readTime, definitions, requiredDefinitions, settings,
+  admit, approvals, digestPolicy,
+})
+export const auditHttp = createAuditHttpHandler({ audit, baseUrl })
+export const auditTasks = audit.tasks(workerBinding)
 ```
 
-The infrastructure operator must first provision the `audit` schema owned by the scoped migration role. The migration helper never creates a database schema or requires database-level CREATE. For a newly provisioned Desktop owner, the exported `@nuxt-layers/audit/migrate` helper `migrateAudit({pool,runtimeRole:'nl_audit_runtime'})` applies all eight exported SQL migrations transactionally, using the scoped migration pool and digest ledger, and reconciles restricted runtime grants. It checks PostgreSQL 18+, the matching migration/runtime role identities and prohibited runtime role attributes. Do not use against a manually migrated schema without first reconciling its migration history; it intentionally fails rather than assume unrecorded non-idempotent changes succeeded. No bootstrap access or connection provisioning is performed. Host closes the migration pool.
+The host's complete Audit-specific composition must not exceed 50 lines. Composition throws `TypeError` with an `AUDIT_INVALID_*`, `AUDIT_DUPLICATE_DEFINITION` or `AUDIT_BASELINE_UNSATISFIED` message and never substitutes a provider, default policy or in-memory store.
+
+`migrateAudit` requires the operator to have created the `audit` schema, owned by the migration role. It applies migrations transactionally with a digest ledger, refuses a changed or unrecorded migration, reconciles runtime grants, and needs no database-level `CREATE` or superuser.
+
+```ts
+function migrateAudit(input: { pool: Pool; runtimeRole: string }): Promise<{ applied: string[]; version: number }>
+```
+
+The runtime role must not own the schema or tables, hold `BYPASSRLS`, or be able to update or delete accepted records other than through governed disposition. Row security is defence in depth, not protection against a stolen runtime credential.
 
 ## Settings
 
-No environment variables. Required deployment definitions have source, type, positive integer version, policyRevision, retentionClass captureTier (standard, controlled, critical), family (1–14), purpose and sensitivity (opaque identifiers), allowedOutcomes and allowedActors (nonempty lists). The 14 family numbers follow the approved Audit conceptual design: authentication, authorisation, identity governance, administration, business, finance, data access, data lifecycle, privacy, legal, threats, external integration, operations, Audit. Duplicate definitions fail composition. Optional now() returns Date, default system UTC. Definitions are immutable for the service lifetime. Definitions are declared by the host; staged versions may set initiallyActive=false. Effective-dated activation/retirement uses a protected journal, never mutates an accepted definition. The host must schedule the retention handler.
+No environment variables. `settings` is one validated effective snapshot, from Configuration's public declarations when selected, otherwise supplied by composition. Missing required values block readiness of the affected mode. An invalid update never replaces a valid snapshot. Policy revocation takes effect at once. Credentials and provider references are host bindings, never settings.
+
+Precedence: law, governing policy and protected floors first; then platform values; a tenant may tighten values it is permitted to set; a group may only tighten disclosure and limits within its tenant. No cross-tenant inheritance, no account-scoped operational settings. Installation and personal-installation contexts use platform policy, never a tenant's.
+
+| Key (`audit.` prefix) | Default and constraints | Scope, change risk |
+|---|---|---|
+| `enabled` | `true`; cannot disable mandatory capture while a producer is enabled | platform, locked |
+| `definitions` | Required; ≤ 10,000 per installation, ≤ 1,000 active per tenant | platform/tenant, critical |
+| `requiredDefinitions` | Required protected inventory; no tier downgrade | platform/tenant, critical |
+| `admission` | Required purpose, classification, field, actor and outcome policy references | platform or tenant, high |
+| `retentionPolicy` | Required per class: lawful schedule, region, residual and backup policy; never indefinite by default | platform or tenant, critical |
+| `disclosurePolicy` | Required purposes, classifications, recipients, restrictions; never unrestricted by default | platform or tenant; group may tighten; critical |
+| `captureTier` | Per definition, at or above the floor | platform/tenant, critical |
+| `controlledDeadlineMs` | 60,000; 1,000–300,000 | tenant, high |
+| `criticalDeadlineMs` | 2,000; 100–30,000; never extends a source deadline | tenant, critical |
+| `admissionLimit` | 100/s, burst 200; 1–10,000/s within measured capacity | platform/tenant, high |
+| `queryLimit` | 100 rows; maximum 500 | tenant, high |
+| `retentionBatch` | 25; maximum 100 | tenant, high |
+| `workerConcurrency` | 4; 1–32 | platform, high |
+| `verificationSegment` | 100,000; 1–100,000 | platform, high |
+| `providerTimeoutMs` | 10,000; 100–30,000 | platform, high |
+| `verificationInterval`, `coverageInterval`, `holdReviewInterval` | 24 h; 1 h–7 d | tenant, high |
+| `retentionInterval` | 1 h; 1 min–24 h | tenant, high |
+| `reconcileInterval` | 60 s; 1–300 s | platform/tenant, high |
+| `workDeadlineMs` | 86,400,000; 30 s–24 h | platform/tenant, high |
+| `workRetryLimit` | 8; 1–8 | platform/tenant, high |
+| `diagnosticPolicy` | Required when diagnostics are collected: classification, purpose, retention, destinations, preservation | platform/tenant, high |
+| `anchorProfile`, `anchorInterval` | Disabled; 24 h; 1 min–24 h | tenant, critical |
+| `externalAuthority` | Disabled; needs approved provider, partition, region, profile and activated revision | platform/tenant, critical |
+| `exportExpiry` | 24 h maximum; 1 min–24 h | tenant, high |
+| `capacityThresholds` | 70% warning, 85% restrict non-critical, 20% reserved for critical | platform, critical |
+| `presentationEnabled` | `false` | platform |
+| `reportSuppression` | Minimum cohort 5 for personal-sensitive aggregates | tenant, high |
+
+`getPolicy` returns the effective values, revisions and coverage limitations. Changing generic settings is Configuration's operation; Audit refuses to mutate Configuration values and owns definition, assurance and authority commands.
 
 ## Host passes
 
-- pool: pg-compatible pool with connect(), client query(text,values), release(). Host owns lifecycle, credentials and TLS.
-- resolveCaller(event): trusted server context {tenantId, subjectId: string or null, assurance}; null rejects.
-- resolveProducer(event): same caller context plus source, actorKind (human/service/delegated/automated/anonymous/unknown), optional assuranceRef (opaque identifier). Must independently establish source eligibility and tenant, not take identity from request body.
-- decide(caller, action, resource): {allowed, reason}; absent, exception or anything other than allowed=true refuses. Resource {tenantId,type:'audit.stream',id:source}. The host must authorise the entire stream for read/verify. The separate audit.resource.query permission authorises an exact targetType and targetId within a tenant/source/purpose, not the entire stream.
-- definitions: readonly array of the approved deployment definitions above. Producer cannot choose capture tier, retention class or policy version. requiredDefinitions is the host's applicable protected producer inventory (source,type,version,minimumTier); composition rejects missing definitions, duplicate baseline entries or tier downgrades. Empty inventory does not prove a platform baseline; host acceptance must establish applicability and actual producer capture.
+### Ports
 
-- approveLifecycle(input): optional trusted policy port; mandatory for source checkpoints and hold/release. Receives event, trusted caller, source and the validated request; returns allowed=true and opaque approval reference only after verifying source checkpoint authority or preservation obligations, fresh assurance and independent approval where required. Missing/failed approval denies.
-- All DB operations set transaction-local audit.tenant_id from trusted context; RLS is defence in depth, not protection against a compromised runtime credential. Runtime roles must not have BYPASSRLS.
+| Option | Required | Purpose | When absent or failing |
+|---|---|---|---|
+| `installationId` | Yes | Binds scope and commitments to one installation | Composition throws |
+| `pool` | Yes | Scoped runtime database | Intake returns `uncertain` or `unavailable`; no fallback |
+| `resolveCaller` | Yes | Verified human or service caller | `audit.unauthenticated` |
+| `resolveProducer` | Yes | Verified registered source | `audit.untrusted_producer` |
+| `resolveScope` | Yes | Trusted custody scope for the caller and requested selection | Refused `audit.denied` |
+| `decide` | Yes | Current access decision | Refused; never permission |
+| `clock` | No (system clock) | Clock's `ClockPort` | A supplied port that fails: `audit.time_unavailable` |
+| `readTime` | For verified time | Reading with separate assurance evidence | Time quality `unknown`; operations needing verified time refuse |
+| `definitions`, `requiredDefinitions`, `settings` | Yes | Catalogue, protected inventory, effective settings | Composition throws |
+| `admit` | Yes | Legal, privacy and retention decision for new evidence | `audit.policy_required` or `audit.policy_unavailable` |
+| `approvals` | Yes | Verifies procedure and approval evidence where policy requires it | Affected operation refused |
+| `digestPolicy` | Yes | Approved Cryptographic profile policy revision | `audit.cryptographic_unavailable` |
+| `diagnostics` | No | Receives bounded diagnostic signals | Health shows degraded hand-off; custody unaffected |
+| `resources` | For attachments | Observes attachment availability (Storage-owned) | Verification qualified as incomplete |
+| `witness` | For anchoring | Independent monotonic witness | `audit.witness_unavailable`; no assurance claimed |
+| `externalCustody` | For import, exchange, authority | External custody provider | Feature disabled; native custody continues |
+| `destinations` | For export to a destination | Approved export destinations | Only authenticated download |
 
-- admit({producer,definition,assertion,receiptTime}): mandatory trusted host retention/admission policy port for new evidence; returns allowed=true, opaque reference and region, canonical UTC retainUntil later than receiptTime, and explicit requireQualifiedTime boolean. Must resolve legal/privacy obligations, approved region, effective policy and capture profile; missing/invalid decision rejects. Never infer unlimited retention. Existing identical receipts reconcile without re-evaluating a new retention schedule.
-- readTime(): optional trusted server reading {time,quality:'qualified'|'degraded'|'unknown',reference?}; qualified requires an opaque assurance reference. If absent, now() is explicitly unknown. If supplied and fails, refuse new custody. Host maps Clock's qualified provider evidence without inventing assurance. Where policy requires qualified time, degraded/unknown refuses acceptance. Control journal times remain unqualified.
+```ts
+interface Pool {
+  connect(): Promise<{
+    query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>
+    release(): void
+  }>
+}
+type ClockPort = { now(): string }                    // canonical UTC instant with milliseconds
 
-- approveGovernance({event,caller,request}): explicit, fresh, independently approved governance/portability decision with opaque reference. Missing blocks affected operations.
-- witness: optional trusted independent checkpoint port; publish({statement,digest}) returns {reference,digest,observedAt}; latest({tenantId,source}) returns the independently authenticated latest monotonic checkpoint with verified=true and requestId or null. Provider must implement immutable idempotent request IDs, authenticated scope, anti-rollback and proof verification outside this database; never compose a same-database witness.
-- externalCustody: optional trusted exchange port; exchange(statement) returns verified, reference, digest, observedAt. Provider independently verifies external reference, exact package digest, authorised destination/region, retention and custody; idempotent for the scoped request. No raw evidence bytes or credentials are supplied. Local originals and authority remain unchanged.
+interface Caller {
+  tenantId: string | null                              // null only for installation contexts
+  subjectId: string | null                             // null never authorises a protected operation
+  assurance: { level: 'aal1' | 'aal2' | null; phishingResistant: boolean; authenticatedAt?: string }
+}
+interface Producer extends Caller {
+  source: string                                       // registered source artefact token
+  issuer: string
+  actorKind: ActorKind
+  executingServiceId?: string
+  delegationRef?: string
+  assuranceRef?: string
+  authenticationTime?: string
+  trust: 'verified' | 'unverified' | 'unknown'
+  publicSource?: boolean
+  scope: Scope                                         // bound by the host from authoritative facts
+}
+interface Resource {
+  type: string                                         // the resource part of the permission
+  id: string
+  owningGroupId: string | null                         // null only for installation-system resources
+  attributes?: Readonly<Record<string, string | number | boolean | null>>  // source, purpose, sensitivity, targetOwner, targetType
+}
+type Decision = { allowed: boolean; reason: string; requirement?: { minimumLevel: 'aal1' | 'aal2'; phishingResistant: boolean; maxAuthenticationAgeSeconds?: number } }
+```
+
+```ts
+interface AuditOptions<E> {
+  installationId: string
+  pool: Pool
+  resolveCaller(event: E): Promise<Caller | null>
+  resolveProducer(event: E): Promise<Producer | null>
+  resolveScope(event: E, caller: Caller, selection: ScopeSelection): Promise<Scope | null>
+  decide(caller: Caller, action: AuditPermission, resource: Resource): Promise<Decision>
+  clock?: ClockPort                                     // default: system clock
+  readTime?(): Promise<TimeObservation>
+  definitions: readonly AuditEventDefinition[]
+  requiredDefinitions: readonly { source: string; type: string; version: number; minimumTier: CaptureTier }[]
+  settings: AuditSettings                               // keys of the Settings table without the `audit.` prefix
+  admit(input: { producer: Producer; definition: AuditEventDefinition; assertion: AuditAssertion; receiptTime: TimeObservation }):
+    Promise<{ allowed: boolean; policyRefs: PolicyRef[]; region: string; retainUntil: string; requireVerifiedTime: boolean }>
+  approvals: {
+    verify(input: { operation: string; scope: Scope; requestId: string; requestDigest: string; expectedRevision?: number; reference: string | null }):
+      Promise<
+        | { status: 'not-required' }
+        | { status: 'approved'; reference: string; policyRefs: PolicyRef[]; expiresAt: string;
+            eligibleAt?: string; dispositionReference?: string; residualPolicyRef?: PolicyRef }
+        | { status: 'refused' | 'unavailable' }>
+  }
+  digestPolicy: { revision: string }
+  diagnostics?: { emit(signal: AuditDiagnosticSignal): void }
+  resources?: { observe(ref: AttachmentRef, scope: Scope): Promise<'available' | 'restricted' | 'disposed' | 'unavailable' | 'unknown'> }
+  witness?: WitnessPort
+  externalCustody?: ExternalCustodyPort
+  destinations?: readonly { id: string; region: string }[]
+}
+```
+
+`not-required` must mean that governing policy confirmably requires no procedure; an unknown or unreachable policy is `unavailable`.
+
+```ts
+interface WitnessPort {
+  publish(input: { requestId: string; scope: Scope; statementDigest: Digest }): Promise<WitnessReceipt>
+  latest(input: { scope: Scope }): Promise<(WitnessReceipt & { requestId: string }) | null>
+}
+interface WitnessReceipt { providerId: string; reference: string; statementDigest: Digest; observedAt: string; verified: boolean }
+
+interface ExternalCustodyPort {
+  exchange(input: ExchangeInput & { scope: Scope; actorId: string; approvalRef: string }): Promise<ProviderReceipt>
+  readAssertion?(input: { scope: Scope; providerId: string; reference: string; packageDigest: Digest }):
+    Promise<{ verified: boolean; packageDigest: Digest; assertion: AuditAssertion }>
+  activate?(input: { scope: Scope; partition: Partition; exchangeId: string; fence: string }):
+    Promise<ProviderReceipt & { partition: Partition; exclusive: boolean }>
+}
+interface ProviderReceipt { providerId: string; reference: string; scope: Scope; digest: Digest; observedAt: string; verified: boolean }
+```
+
+A witness must be outside the primary custody trust domain, idempotent by `requestId`, monotonic and resistant to rollback. A custody provider must accept idempotently, preserve immutable source-event identity, and for authority transfer also implement historical read and verify, retention, hold, disposition, reconciliation and exclusive fencing.
+
+### Contracts consumed
+
+Audit calls these directly through their published packages, or receives them through the ports above. It has no reciprocal runtime dependency: no provider may wait for an Audit operation in order to answer Audit.
+
+| Provider and interface | Use | Binding | Required |
+|---|---|---|---|
+| Error Normalisation: `normaliseError`, `Catalogue` | Safe error projections | Package | Yes |
+| UUID Generator: `generate-uuid` version 4 | Evidence and control identities | Package | Yes; contract unpublished |
+| Cryptographic: `generateDigest`, `verifyDigest`, profile `sha256-v1` | Commitments | Package; Audit supplies context and authority | Yes |
+| Cryptographic: signatures, envelopes | Signed proofs, selected payload protection | Package | Selected mode |
+| Clock: `ClockPort`, parsing, arithmetic, interchange; formatting for presentation | Canonical time | Package; `clock` override | Yes; formatting only with GUI |
+| Authentication: `requireAuthenticatedPrincipal` | Caller and producer assertion | `resolveCaller`, `resolveProducer` | Yes |
+| Identity: `getIdentityDirectory()` with `consistency: 'strong'` | Standing, tenant, group | `resolveCaller`, `resolveScope` | Yes |
+| Authorisation: `authorise` | Access decision | `decide` | Yes |
+| IAM Integration: common `resolveCaller` and `decide` | Assembles the three above | Host selection | No; not yet offered |
+| Configuration: setting declarations and effective revisions | Settings | `settings` | No |
+| Legal Compliance, Privacy, procedure owner | Qualified constraints and completion evidence | `admit`, `approvals` | Yes for affected operations; contracts unpublished |
+| Scheduler: schedule registration and dispatch | Unattended maintenance | `audit.tasks()` | Yes for operational unattended mode; contract unpublished |
+| Message Queue | Distributed delivery of claims and events | `relay`, outbox | Selected mode |
+| Storage | Attachment observations | `resources` | Selected mode |
+| Integrations, external custody, witness | Portability and assurance | `externalCustody`, `witness` | Selected mode |
+| Logging | Diagnostics | `diagnostics` | No |
+| UI, Theme Manager | Components and theme | Nuxt layers | GUI only |
+
+Observability, Reporting, Search, Notifications, Help, Localisation, Export and Caching may consume Audit's public outputs. Audit never waits on them.
+
+### Binding the shared ports
+
+`decide` receives the permission as named in [Permissions](#permissions) and a `Resource`. A host that binds Authorisation maps it as follows, using `auditPermissions` for the registration names and risks:
+
+```ts
+authorise({ subject, permission: auditPermissions[action].name,
+  resource: { type: resource.type, id: resource.id, owningGroupId: resource.owningGroupId, attributes: resource.attributes },
+  requestTenantId: scope.tenantId })
+```
+
+| Scope | `owningGroupId` |
+|---|---|
+| `group`, `personal-tenant`, `personal-installation` | `scope.ownerGroupId` |
+| `tenant` | The tenant's root group, supplied by `resolveScope` |
+| `installation-system` | `null`; the decision must use an installation-level resource and grants, never a tenant or superuser substitute |
+
+| Resource | `id` |
+|---|---|
+| Source stream (type per permission) | `source` |
+| Exact target (`audit.resource`) | `auditResourceId(source, target)` |
+| Review, hold, disposition, export, exchange, job | Its Audit identifier |
+
+`auditResourceId(source, { owner, type, id })` is the lower-case hexadecimal SHA-256 of the canonical JSON array `[source, owner, type, id]`. For `["orders","orders","order","1001"]` it is `70a7b15d4875a4e50d854860b77130b941ad84f7ac93e27b9062ae7a239fa4a6`. A grant on one target never covers a stream, sibling or other actor.
 
 ## Client and server functions
 
-Server only. Root exports createAudit and the TypeScript contract types for composition, evidence, queries, lifecycle, verification, export and attestation.
+### Common types
 
-- submit(event, assertion): assertion requires sourceEventId, type, version, targetType, targetId, outcome, occurrenceTime, observationTime; optional correlation and positive integer sourceSequence. Outcomes: attempted, denied, authorised, committed, failed, compensated, reversed, cancelled, unconfirmed, pending. Both times are canonical UTC ISO strings with milliseconds. No arbitrary payload or metadata. Returns accepted with evidenceId, receivedAt, duplicate, disposition (retained/disposed) and code only after transaction commit; same scoped source event and identical assertion/definition returns original receipt. Conflicting reuse rejected. Persistence or commit failure returns uncertain; replay same assertion to reconcile. Receipt proves custody, not domain truth.
-- query(event,{source,purpose,after?,limit?,type?,outcome?,targetType?,targetId?,actorId?,from?,to?}): authorised tenant/source minimised summaries (sequence,evidenceId,receivedAt,type,version,outcome,occurrenceTime,captureTier); status ok, next cursor or null, disclosure minimised. Default limit 100, maximum 500; after defaults to 0. Filters are exact identifiers and inclusive canonical occurrence-time bounds; disposed records do not match content filters. This is not an authorisation filter: caller must be authorised for the entire stream and purpose.
-- verify(event,source): checks database-local chain, hashes, sequence and stored head. Returns verified, failed, incomplete (disposed content) or unknown with coverage always unknown; maximum 100000 records, beyond which unknown. No independent anchor or source checkpoint guarantee. Query and verification commit a separate control record before returning results.
+```ts
+type Id = string          // ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$, opaque, owner-issued
+type Code = string        // same grammar, maximum 96
+type Uuid = string        // canonical lower-case UUID version 4 or 7
+type Revision = number    // positive safe integer
+type Seq = number         // positive safe integer; 0 only as an empty cutoff
+type Instant = string     // RFC 3339 UTC, exactly three fraction digits, e.g. 2030-01-08T00:00:00.000Z
+type Digest = { profile: Code; version: 1; algorithm: string; value: string }   // value: lower-case hex
+type PolicyRef = { authorityId: Id; policyId: Id; revision: Revision; evidenceId?: Id }
 
-Failure codes: AUDIT_INVALID_COMPOSITION, AUDIT_INVALID_DEFINITION, AUDIT_DUPLICATE_DEFINITION (configuration throws); AUDIT_UNTRUSTED_PRODUCER, AUDIT_INVALID_ASSERTION, AUDIT_UNSUPPORTED_DEFINITION, AUDIT_DENIED, AUDIT_IDEMPOTENCY_CONFLICT, AUDIT_SEQUENCE_CONFLICT, AUDIT_CUSTODY_UNCERTAIN, AUDIT_INVALID_QUERY, AUDIT_UNAVAILABLE. Verification may return unknown with reason no-stream, verification-bound or unavailable.
+type ScopeKind = 'installation-system' | 'tenant' | 'group' | 'personal-tenant' | 'personal-installation'
+interface Scope {
+  installationId: Id
+  authorityDomain: 'installation' | 'application'
+  scopeKind: ScopeKind
+  tenantId?: Id        // required: tenant, group, personal-tenant; forbidden otherwise
+  ownerGroupId?: Id    // required: group, personal-tenant, personal-installation; forbidden otherwise
+  source?: Id          // required wherever a stream is addressed
+}
+type ScopeSelection = Partial<Pick<Scope, 'scopeKind' | 'tenantId' | 'ownerGroupId' | 'source'>>  // a request, never authority
 
-Additional server methods:
-- record(event,{source,requestId,kind,reason,first,last}) for checkpoint: positive safe integer inclusive source sequence range, at most 100000 positions, authorised host attestation required. Latest registered checkpoint is the coverage scope, not proof of source truth.
-- record(event,{source,requestId,kind,reason,reference}) for annotation/dispute/finding/hold: reference is an existing evidence UUID; release references a hold entry UUID. reason is an opaque reason code, not free text. Append-only review and preservation journal, idempotent request IDs per tenant/source; accepted after commit. Holds/release require policy approval. dispose references an evidence UUID and additionally requires explicit approved eligibleAt (canonical UTC from the qualified host policy), dispositionReference and residualMetadataAllowed=true. An active hold blocks disposal. Only evidence with a recorded retention policy and elapsed retainUntil is eligible. Atomically append disposition and remove assertion content; retain scoped receipt/source identifiers, sequence, time and commitments. Do not use where residual metadata must also be erased; this is not general legal erasure or physical backup deletion. Replays never restore disposed content. Review findings do not modify source truth.
-- review(event,{source,after?,limit?}): journal pages (sequence, entryId, kind, body, recordedAt); same limits as query. Body is [first,last,reason,approvalRef] for checkpoint; [reference,reason,approvalRef,eligibleAt,dispositionReference] for dispose; [reference,reason,approvalRef|null] otherwise. Whole-stream authority is required.
-- coverage(event,source): verifies journal and checks presence of the latest approved checkpoint range; covered/incomplete with explicit gaps or unknown. Does not check evidence chain or prove source truth.
-- health(event,source): observed accepted count, active hold count and configured definitions; integrity/coverage explicitly not checked.
-- Lifecycle failures: AUDIT_INVALID_CONTROL, AUDIT_APPROVAL_REQUIRED, AUDIT_EVIDENCE_NOT_FOUND, AUDIT_HOLD_NOT_FOUND, AUDIT_HOLD_RELEASED, AUDIT_CONTROL_UNCERTAIN, AUDIT_EVIDENCE_DISPOSED, AUDIT_PRESERVATION_HOLD, AUDIT_RETENTION_NOT_ELIGIBLE, AUDIT_POLICY_REQUIRED, AUDIT_POLICY_UNAVAILABLE, AUDIT_TIME_UNAVAILABLE plus common failure codes. Replay identical request and stable approval reference to reconcile uncertain commit.
+type CaptureTier = 'standard' | 'controlled' | 'critical'
+type Risk = 'low' | 'medium' | 'high' | 'critical'
+type ActorKind = 'human' | 'service' | 'delegated' | 'automated' | 'anonymous' | 'unknown'
+type Outcome = 'attempted' | 'denied' | 'authorised' | 'pending' | 'committed' | 'failed'
+             | 'compensated' | 'reversed' | 'cancelled' | 'unconfirmed'
+type Disposition = 'retained' | 'restricted' | 'redacted' | 'disposed'
+type Integrity = 'verified' | 'failed' | 'incomplete' | 'unknown'
+type Coverage = 'covered' | 'incomplete' | 'unknown' | 'not-checked'
+type TimeObservation =
+  | { quality: 'verified'; instant: Instant; source?: Id; reference: Id }
+  | { quality: 'degraded' | 'unknown'; instant?: Instant; source?: Id; reference?: Id }
+interface ResourceRef { owner: Id; type: Code; id: Id; revision?: Id }   // grants no access
+interface AttachmentRef {
+  resource: ResourceRef; mediaType: Code; contentLength?: number; digest: Digest
+  custodyRef?: Id; classification: Code
+  disposition: 'available' | 'restricted' | 'disposed' | 'unavailable' | 'unknown'
+}
+type FactValue = boolean | number | string | { decimal: string; unit: Code }  // number: safe integer
+```
 
-- attest(event,{source,purpose}): separate permission, records a durable local-chain attestation of evidence and protected read control chain in one transaction. Returns recorded with statement and SHA-256 commitment, including failed/unknown verification where appropriate; recorded is not verified. Purpose is an opaque identifier. No external signature, trusted timestamp or legal certification. The SHA-256 digest is computed over the returned statement in JavaScript JSON.stringify property order, not the PostgreSQL jsonb key ordering.
-- exportEvidence(event,{source,purpose,after?,limit?}): separately authorised bounded redacted export page with receipt metadata, record commitments, cutoff and unsigned manifest; SHA-256 digest of JSON.stringify([manifest,records]). This is a scoped projection, not independent proof of original assertions or transfer of custody. Each page observes its own cutoff; do not concatenate as an atomic export. Whole-stream permission required; host decision must include disclosure and destination policy.
-- Privileged read operations require a non-null trusted subject and commit a chained control entry before returning. The original control_events table is retained as unverified legacy data; new control entries use control_chain.
+All objects are closed: unknown fields are refused. Scope kind, authority domain and owning group of accepted evidence never change. A missing tenant is never a wildcard. `installation-system` uses installation authority; tenant, group and personal contexts use application authority.
 
-- catalogue(event,{source,purpose}): authorised immutable definition inventory and declared minimum capture tier; not proof of source instrumentation.
-- detail(event,{source,purpose,evidenceId}): separately authorised scoped provenance with actor/source/target, observation time, policy and retention references, taxonomy and receipt quality. Disposed evidence returns receipt metadata and null provenance; UUIDs from another scope are indistinguishable from absent. Both require whole-stream permission and an opaque purpose; decision resource includes purpose. No arbitrary payload is disclosed.
-- Definition failures: AUDIT_INVALID_BASELINE, AUDIT_BASELINE_UNSATISFIED (configuration), AUDIT_DEFINITION_CONSTRAINT (intake).
- 
-- changeDefinition(event,{source,purpose,requestId,type,version,operation,effectiveAt}): activate or retire an already declared version; qualified current time, strictly forward effective dates and explicit governance approval. Protected required definitions cannot be retired. Changes are append-only. New intake evaluates effective versions against qualified receipt time; historical receipts remain reconcilable. Deploy new versions rather than mutate an existing declaration.
-- resourceQuery(event,{source,purpose,targetType,targetId,after?,limit?}): exact resource-authorised minimised timeline, excludes disposed assertions, max 500. The decision receives {tenantId,type:'audit.resource',id:targetId,source,targetType,purpose}. No stream-wide permission assumed.
-- retention(event,{source,purpose,after?,limit?}): host-scheduled, bounded scan (default 25, max 100), qualified time only. Calls the ordinary dispose command for each candidate, rechecking trusted approval and holds. Return per-item outcomes and next cursor; restart at zero on next sweep; denied/held evidence is not silently treated as disposed. Host provides a trusted workload event and both retention and dispose permissions.
-- anchor(event,{source,purpose,requestId}): persist a scoped local-chain commitment before invoking the independent witness; publish idempotently, reconcile the authenticated latest witness and durably store receipt. Returns witnessed or rejected/uncertain/unavailable; exact scope/commitment is required. Commitment digest is SHA-256 of JSON.stringify([tenantId,source,requestId,purpose,actor,heads.map(h=>[h.kind,h.sequence,h.hash]),evidence]). No independent assurance without real witness.
-- verifyAnchor(event,{source,purpose}): retrieves independent latest checkpoint and compares all three chain prefixes against local verified state. Detects rollback or mismatch; returns verified-prefix, failed or unknown; later records and source truth are not witnessed. A disposed evidence prefix remains incomplete as to removed content.
-- exchange(event,{source,purpose,requestId,direction,provider,packageDigest,reference}): import/export/transfer-proposal reference exchange. Stores immutable intent before provider call, validates verified digest receipt, retains classification and receipt. Import is only a verified external-assertion reference, not local intake or factual truth; transfer proposal does not activate external authority. Exact transfer activation remains an owner/deployment decision. No physical backup deletion.
-- Trusted denied stream/resource actions attempt a separate chained control entry; denial remains denial even if the journal is unavailable. Invalid unauthenticated attempts cannot be assigned invented tenant/actor provenance.
+### Definitions and assertions
 
-- importEvidence(event,{source,purpose,requestId,provider,packageDigest,reference}): requires both audit.import and audit.exchange permissions and the authenticated external-source producer context for the same tenant/source. External port readAssertion verifies the exact package and supplies a minimised stable source assertion. A durable import link is written under the source stream lock before internal classified intake; returned externalReceipt and localReceipt remain distinct. Only the local accepted receipt proves Audit custody. An external receipt or unaccepted local intake remains pending; replay the same request. The provider must maintain immutable source-event identity; a different external package cannot reuse an existing import event link; ordinary native intake cannot claim an imported identity and an import cannot claim a previously accepted native identity. External provider, reference, package digest and request ID are included in the accepted assertion integrity commitment and disclosed only through the authorised provenance query. AUDIT_EXTERNAL_IDENTITY_CONFLICT refuses conflicting identity.
-- exchanges(event,{source,purpose,limit?}): bounded (max 100) receipt/intention status; separately authorised, reports truncation, not proof of provider's current health.
-- @nuxt-layers/audit/relay: createAuditRelay({audit,source}) returns worker-only runOne(). Source owns claim() and checkpoint(claimId,receipt); claim returns null or {claimId,event,assertion}. Event is a trusted server context, never raw transport claims. Only native accepted retained receipts are checkpointed; unknown checkpoint retries must preserve claim and assertion. createAuditIntake({audit,resolveClaim}) maps a verified committed transport claim to trusted event/assertion through host authority, then returns native Receipt. Host must not acknowledge Message Queue based on transport delivery alone. No direct MQ package import; its public contract does not currently specify an exact Audit callback signature, so the host binds its accepted interface explicitly.
+```ts
+interface FieldRule {
+  name: Code
+  type: 'boolean' | 'integer' | 'token' | 'string' | 'instant' | 'decimal'
+  required: boolean
+  classification: Code
+  constraints?: { min?: number; max?: number; maxLength?: number; values?: string[]; unit?: Code }
+}
+interface AuditEventDefinition {
+  source: Id; type: Code; version: Revision; owner: Id
+  families: number[]                       // non-empty set of 1–14
+  risk: Risk; captureTier: CaptureTier
+  purpose: Code; classification: Code; retentionClass: Code; policyRef: PolicyRef
+  allowedActors: ActorKind[]; allowedOutcomes: Outcome[]   // non-empty
+  fieldRules: FieldRule[]
+  coverageMethod: 'none' | 'sequence' | 'manifest'
+  effectiveFrom: Instant; effectiveUntil?: Instant
+  status: 'staged' | 'active' | 'retired'
+  revision: Revision
+}
+interface AuditAssertion {
+  schemaVersion: 1
+  sourceEventId: Id                        // stable identity; reuse it for every retry
+  type: Code; version: Revision; action: Code
+  target: ResourceRef
+  outcome: Outcome
+  occurrenceTime: Instant; observationTime: Instant; effectiveTime?: Instant
+  sourceRevision?: Id; sourceSequence?: Seq
+  correlationId?: Id; causationId?: Id
+  relatedEvidenceIds?: Uuid[]              // ≤ 16
+  facts?: Record<string, FactValue>        // ≤ 32, only names declared by the definition
+  references?: ResourceRef[]               // ≤ 16
+  attachments?: AttachmentRef[]            // ≤ 8, never file bytes or tokens
+  assertedTimeEvidence?: TimeObservation
+}
+```
+
+| Family | Significant events |
+|---|---|
+| 1 | Authentication and sessions |
+| 2 | Authorisation and privileges |
+| 3 | Identity and organisational governance |
+| 4 | Administration and configuration |
+| 5 | Business transactions and decisions |
+| 6 | Financial and value movement |
+| 7 | Data access and disclosure |
+| 8 | Data and information lifecycle |
+| 9 | Privacy, consent and subject rights |
+| 10 | Legal, regulatory and compliance |
+| 11 | Security controls and threats |
+| 12 | External integration and authority |
+| 13 | Operational control |
+| 14 | Audit governance, access and integrity |
+
+An assertion is at most 16 KiB of canonical UTF-8. Strings are at most 256 Unicode scalar values and only where the definition approves non-secret content. Never submit passwords, tokens, session values, keys, unrestricted payloads or source record copies. Source, actor, scope and assurance come from `resolveProducer`; an assertion cannot state them. Receipt order does not imply occurrence order; order anomalies are qualified, never corrected.
+
+Definitions keep their historical meaning. Activation intervals of revisions of one definition do not overlap. The required inventory cannot be removed, retired or downgraded by ordinary configuration.
+
+### Records
+
+```ts
+interface ActorProvenance {
+  kind: ActorKind; subjectId?: Id; executingServiceId?: Id; delegationRef?: Id; assuranceRef?: Id
+  authenticationTime?: Instant; issuer: Id; trust: 'verified' | 'unverified' | 'unknown'
+}                                              // human and delegated need subjectId; delegated needs delegationRef
+interface AuditEvidence {
+  scope: Scope; evidenceId: Uuid; sequence: Seq
+  assertion?: AuditAssertion                   // absent after governed removal or redaction
+  actor?: ActorProvenance; producer: Id
+  definitionRevision: Revision; policyRefs: PolicyRef[]
+  classification: Code; purpose: Code
+  receiptTime: TimeObservation; recordingTime: TimeObservation
+  retainUntil: Instant; region: Code
+  origin: 'native' | 'external'; importLinkId?: Uuid
+  previousCommitment: Digest | null; commitment: Digest
+  disposition: Disposition; revision: Revision
+}
+type EvidenceSummary = Pick<AuditEvidence, 'evidenceId' | 'sequence' | 'receiptTime' | 'disposition' | 'origin'> & {
+  type?: Code; version?: Revision; action?: Code; outcome?: Outcome; occurrenceTime?: Instant
+  captureTier?: CaptureTier; target?: ResourceRef          // omitted when removed or withheld
+}
+interface AuditReceipt {
+  status: 'accepted' | 'pending' | 'rejected' | 'uncertain' | 'unavailable'
+  code?: 'AUDIT_ACCEPTED' | 'AUDIT_DUPLICATE'
+  sourceEventId: Id; requestId?: Id
+  evidenceId?: Uuid; sequence?: Seq; receivedAt?: TimeObservation
+  duplicate: boolean; disposition?: Disposition
+  failure?: ErrorResult
+}
+interface AuditCheckpoint {
+  checkpointId: Uuid; scope: Scope; requestId: Id; method: 'sequence' | 'manifest'
+  first?: Seq; last?: Seq                      // source sequences, inclusive, ≤ 100,000 positions
+  expectedIds?: Id[]                           // source event IDs, ≤ 10,000 per manifest page
+  sourceRevision: Id; observedThrough: TimeObservation; authorityRef: Id; revision: Revision
+}
+interface AuditVerification {
+  verificationId: Uuid; scope: Scope; cutoff: Seq
+  checked: { first: Seq; last: Seq }[]
+  integrity: Integrity; coverage: Coverage
+  checkedCount: number; missingCount?: number
+  gaps: ({ first: Seq; last: Seq } | { expectedId: Id })[]
+  proofRefs: Uuid[]; profile: Code; checkedAt: TimeObservation
+  limitationCodes: Code[]; nextCursor?: string
+}
+type ReviewEntryKind = 'annotation' | 'dispute' | 'corroboration' | 'finding' | 'assignment' | 'close' | 'reopen'
+interface AuditReview {
+  reviewId: Uuid; scope: Scope; title: string  // ≤ 120 characters
+  purpose: Code; state: 'open' | 'closed'; assignedSubject?: Id
+  evidenceLinks: Uuid[]                        // ≤ 500, same authorised scope
+  entries: { entryId: Uuid; kind: ReviewEntryKind; reason: Code; note?: string; author: ActorProvenance; recordedAt: TimeObservation }[]
+  revision: Revision                           // notes ≤ 2,000 characters
+}
+type ItemOutcome = { evidenceId: Uuid; state: 'applied' | 'refused' | 'uncertain'; error?: ErrorResult }
+interface AuditHold {
+  holdId: Uuid; scope: Scope; selector: Selector; requestId: Id; reason: Code
+  policyRefs: PolicyRef[]; authorityRef: Id; effectiveAt: TimeObservation; reviewDue: Instant
+  state: 'requested' | 'applied' | 'refused' | 'uncertain' | 'released'
+  affectedCount: number; items: ItemOutcome[]; revision: Revision
+}
+interface AuditDisposition {
+  dispositionId: Uuid; scope: Scope; selector: Selector; requestId: Id
+  action: 'restrict' | 'unrestrict' | 'redact' | 'dispose'; reason: Code
+  policyRefs: PolicyRef[]; authorityRef: Id; effectiveAt: TimeObservation; eligibility?: Instant
+  state: 'pending' | 'applied' | 'partial' | 'refused' | 'uncertain'
+  affectedCount: number; items: ItemOutcome[]; residualPolicyRef?: PolicyRef
+  backupRemovalStatus: 'pending' | 'confirmed' | 'not-applicable' | 'unknown'
+  revision: Revision
+}
+type Selector = { evidenceIds: Uuid[] } | { source: Id; cutoff: Seq; type?: Code; from?: Instant; to?: Instant }  // ≤ 100 IDs per command
+type Partition = { scope: Scope; evidenceClass: Code; effectiveFrom: Instant; effectiveUntil?: Instant }
+interface ExchangeInput {
+  direction: 'import' | 'export' | 'anchor' | 'authority-transfer'
+  providerId: Id; reference?: Id; packageDigest: Digest; destinationRegion?: Code; partition?: Partition
+}
+interface AuditExchange extends ExchangeInput {
+  exchangeId: Uuid; scope: Scope; requestId: Id; purpose: Code; cutoff: Seq
+  receipt?: ProviderReceipt; localReceipt?: AuditReceipt
+  status: 'intended' | 'pending' | 'confirmed' | 'refused' | 'uncertain' | 'reconciled'
+  limitations: Code[]; actor: ActorProvenance; authorityRef: Id; recordedAt: TimeObservation; revision: Revision
+}
+interface AuditAttestation {
+  attestationId: Uuid; scope: Scope; requestId: Id; purpose: Code; kind: Code; cutoff: Seq
+  statementDigest: Digest; profile: Code; integrity: Integrity; coverage: Coverage
+  limitations: Code[]; actor: ActorProvenance; recordedAt: TimeObservation; revision: Revision
+}
+interface AuditExportManifest {
+  schemaVersion: 1; formatVersion: 1; packageId: Uuid; scope: Scope; purpose: Code
+  cutoff: Seq; range: { first: Seq; last: Seq }; recordCount: number; generatedAt: TimeObservation
+  definitions: { source: Id; type: Code; version: Revision }[]; proofProfile: Code
+  commitments: { evidenceId: Uuid; commitment: Digest }[]
+  omissions: Code[]; redactions: Code[]; digest: Digest; witness?: WitnessReceipt; nextCursor?: string
+}
+interface AuditControlEntry {
+  controlId: Uuid; scope: Scope; sequence: Seq; eventType: Code; version: Revision
+  actor: ActorProvenance; operation: Code; target: ResourceRef; outcome: Outcome
+  requestId?: Id; policyRefs: PolicyRef[]; approvalRef?: Id; reason?: Code
+  occurrenceTime: TimeObservation; recordingTime: TimeObservation
+  previousCommitment: Digest | null; commitment: Digest; disposition: Disposition; revision: Revision
+}
+type JobState = 'queued' | 'running' | 'cancel-requested' | 'completed' | 'partial' | 'failed' | 'cancelled' | 'uncertain'
+interface AuditJob {
+  jobId: Uuid; scope: Scope; operation: string; requestId: Id; parameterDigest: Digest; cutoff: Seq
+  requester: ActorProvenance; createdAt: TimeObservation; dueAt: TimeObservation; deadline: Instant
+  state: JobState; progress: { checked: number; total: number | null }; cursor?: string
+  resultRefs: Id[]; failure?: ErrorResult; revision: Revision
+}
+type Measure = 'accepted' | 'rejected' | 'uncertain' | 'duplicates' | 'capture-coverage' | 'integrity'
+             | 'backlog' | 'receipt-latency' | 'holds' | 'dispositions' | 'reviews' | 'exchanges' | 'jobs'
+interface AuditReport {
+  reportId: Uuid; scope: Scope; measures: { name: Measure; definitionRevision: Revision }[]
+  period: { from: Instant; to: Instant }; dimensions: string[]        // ≤ 3
+  cells: { key: Record<string, string>; value: number | null; denominator: number | null; suppressed: boolean }[]  // ≤ 1,000
+  observedAt: Instant; cutoff: Seq; completeness: 'complete' | 'partial' | 'unknown'; limitations: Code[]; nextCursor?: string
+}
+interface AuditHealth {
+  readiness: Record<'native' | 'presentation' | 'external' | 'unattended', 'ready' | 'degraded' | 'unavailable' | 'unknown'>
+  observedAt: Instant
+  accepted?: number; pending?: number; uncertain?: number; oldestBacklogSeconds?: number
+  capacityUtilisation?: number; activeHolds?: number; openReviews?: number; activeJobs?: number
+  integrity: Integrity | 'not-checked'; coverage: Coverage; limitations: Code[]
+}                                              // an absent count is unmeasured, never zero
+```
+
+### Results
+
+```ts
+interface ErrorResult {
+  code: string                                 // audit.<suffix>
+  inputCode: string                            // AUDIT_<SUFFIX>
+  category: 'invalid' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict' | 'throttled' | 'unavailable' | 'internal' | 'unclassified'
+  severity: 'info' | 'warning' | 'error' | 'critical'
+  retry: 'no' | 'conditional' | 'unknown'
+  messageKey: string                           // audit.error.<suffix>
+  outcome: 'rejected' | 'not_committed' | 'cancelled' | 'timed_out' | 'uncertain' | 'unknown'
+  retryAfterSeconds?: number
+}
+type CommandResult<T> =
+  | { status: 'accepted' | 'committed' | 'pending' | 'partial' | 'cancelled'; operationId: Uuid; revision?: Revision; recordedAt: TimeObservation; result: T; items?: ItemOutcome[] }
+  | { status: 'refused' | 'uncertain' | 'unavailable'; operationId?: Uuid; error: ErrorResult }
+type Page<T> = { records: T[]; scope: Scope; cutoff: Seq; observedAt: Instant; nextCursor: string | null
+  disclosure: 'full' | 'minimised' | 'redacted'; coverage: Coverage; limitations: Code[] }
+type QueryResult<T> = ({ status: 'ok' } & T) | { status: 'refused' | 'unavailable'; error: ErrorResult }
+```
+
+No operation throws for a refusal, conflict, provider failure or uncertainty; it returns one of these. Messages never contain exception text, evidence content or sensitive identifiers. `uncertain` means commitment is unknown: reconcile the same identity and never retry under a new one.
+
+### Commands and queries
+
+```ts
+interface Command<P> {
+  requestId: Id; purpose: Code; scope: ScopeSelection
+  expectedRevision?: Revision                  // required when changing an existing revision
+  approvalReference?: Id
+  payload: P
+}
+interface Read { purpose: Code; scope: ScopeSelection }
+interface Paged extends Read { cursor?: string; limit?: number }       // cursor ≤ 512; limit 1–500, default 100
+interface AuditQuery extends Paged {
+  from?: Instant; to?: Instant                 // [from, to); interactive default: last 24 hours
+  asOf?: Instant; cutoff?: Seq
+  sort?: 'receipt-desc' | 'receipt-asc'        // default receipt-desc
+  type?: Code; family?: number; outcome?: Outcome; actorId?: Id; target?: ResourceRef
+  correlationId?: Id; disposition?: Disposition; integrity?: Integrity; reviewStatus?: 'open' | 'closed'
+}                                              // at most 20 filter terms
+```
+
+```ts
+interface Audit<E> {
+  submit(event: E, assertion: AuditAssertion): Promise<AuditReceipt>
+  submitBatch(event: E, assertions: AuditAssertion[]): Promise<AuditReceipt[]>              // 1–100, ordered
+  reconcileReceipt(event: E, input: { sourceEventId: Id; assertionFingerprint: Digest }): Promise<AuditReceipt | { status: 'unknown' }>
+
+  catalogue(event: E, q: Paged & { type?: Code; version?: Revision; status?: AuditEventDefinition['status'] }):
+    Promise<QueryResult<Page<AuditEventDefinition & { baseline: CaptureTier | null }>>>
+  changeDefinition(event: E, c: Command<{ action: 'stage' | 'activate' | 'retire'; definition: AuditEventDefinition; effectiveAt: Instant }>): Promise<CommandResult<AuditEventDefinition>>
+  getPolicy(event: E, q: Read): Promise<QueryResult<{ settings: Partial<AuditSettings>; revisions: Record<string, Id>; limitations: Code[] }>>
+
+  query(event: E, q: AuditQuery): Promise<QueryResult<Page<EvidenceSummary>>>
+  resourceQuery(event: E, q: AuditQuery & { target: ResourceRef }): Promise<QueryResult<Page<EvidenceSummary>>>
+  detail(event: E, q: Read & { evidenceId: Uuid }): Promise<QueryResult<{ evidence: AuditEvidence; links: { reviews: Uuid[]; holds: Uuid[]; related: Uuid[]; disclosures: Uuid[] } }>>
+
+  verify(event: E, c: Command<{ from?: Seq; cutoff?: Seq; profile?: Code }>): Promise<CommandResult<AuditVerification | AuditJob>>
+  anchor(event: E, c: Command<{ cutoff?: Seq; profile: Code }>): Promise<CommandResult<WitnessReceipt | AuditJob>>
+  verifyAnchor(event: E, c: Command<{ cutoff?: Seq; profile: Code; witnessReference?: Id }>): Promise<CommandResult<AuditVerification | AuditJob>>
+  recordCheckpoint(event: E, c: Command<Omit<AuditCheckpoint, 'checkpointId' | 'scope' | 'requestId' | 'revision' | 'authorityRef'>>): Promise<CommandResult<AuditCheckpoint>>
+  coverage(event: E, q: Paged & { from?: Instant; to?: Instant; checkpointId?: Uuid }): Promise<QueryResult<{ verification: AuditVerification }>>
+
+  openReview(event: E, c: Command<{ title: string; evidenceLinks: Uuid[]; assignedSubject?: Id }>): Promise<CommandResult<AuditReview>>
+  recordReview(event: E, c: Command<{ reviewId: Uuid; kind: ReviewEntryKind; reason: Code; note?: string; evidenceLinks?: Uuid[]; assignedSubject?: Id }>): Promise<CommandResult<AuditReview>>
+  review(event: E, q: Paged & { state?: 'open' | 'closed'; assignedSubject?: Id; from?: Instant; to?: Instant }): Promise<QueryResult<Page<AuditReview>>>
+  getReview(event: E, q: Paged & { reviewId: Uuid }): Promise<QueryResult<{ review: AuditReview; nextCursor: string | null }>>
+
+  hold(event: E, c: Command<{ selector: Selector; reason: Code; authorityRef: Id; reviewDue: Instant }>): Promise<CommandResult<AuditHold>>
+  release(event: E, c: Command<{ holdId: Uuid; reason: Code; authorityRef: Id }>): Promise<CommandResult<AuditHold>>
+  listHolds(event: E, q: Paged & { evidenceId?: Uuid; state?: AuditHold['state'] }): Promise<QueryResult<Page<AuditHold>>>
+  dispose(event: E, c: Command<{ selector: Selector; action: AuditDisposition['action']; reason: Code; residualPolicyRef?: PolicyRef }>): Promise<CommandResult<AuditDisposition | AuditJob>>
+  listDispositions(event: E, q: Paged & { state?: AuditDisposition['state']; action?: AuditDisposition['action'] }): Promise<QueryResult<Page<AuditDisposition>>>
+  retention(event: E, input: Paged): Promise<CommandResult<{ items: ItemOutcome[]; nextCursor: string | null }>>   // 1–100 candidates
+
+  exportEvidence(event: E, c: Command<{ query: Omit<AuditQuery, 'purpose' | 'scope'>; format: 'json' | 'ndjson' | 'csv'; destinationId?: Id; redactionProfile: Code }>): Promise<CommandResult<AuditExportManifest | AuditJob>>
+  getExport(event: E, q: Read & { exportId: Uuid; content?: boolean }): Promise<QueryResult<{ manifest: AuditExportManifest; content?: ReadableStream<Uint8Array> }>>
+  importEvidence(event: E, c: Command<{ providerId: Id; reference: Id; packageDigest: Digest }>): Promise<CommandResult<{ exchange: AuditExchange; localReceipts: AuditReceipt[] } | AuditJob>>
+  exchange(event: E, c: Command<ExchangeInput>): Promise<CommandResult<AuditExchange | AuditJob>>
+  exchanges(event: E, q: Paged & { direction?: ExchangeInput['direction']; status?: AuditExchange['status'] }): Promise<QueryResult<Page<AuditExchange>>>
+  activateAuthority(event: E, c: Command<{ exchangeId: Uuid; partition: Partition }>): Promise<CommandResult<{ partition: Partition; state: 'active' }>>
+  attest(event: E, c: Command<{ kind: Code; cutoff?: Seq; profile: Code }>): Promise<CommandResult<AuditAttestation | AuditJob>>
+
+  health(event: E, q: Read): Promise<QueryResult<{ health: AuditHealth }>>
+  getReport(event: E, q: Paged & { measures: Measure[]; dimensions?: string[]; from?: Instant; to?: Instant; bucket?: 'hour' | 'day' | 'week' | 'month'; timeZone?: string; cutoff?: Seq }): Promise<QueryResult<{ report: AuditReport } | { job: AuditJob }>>
+  exportReport(event: E, c: Command<{ report: { measures: Measure[]; dimensions?: string[]; from: Instant; to: Instant; cutoff?: Seq }; format: 'json' | 'csv'; destinationId?: Id }>): Promise<CommandResult<{ reportExportId: Uuid } | AuditJob>>
+  getReportExport(event: E, q: Read & { reportExportId: Uuid; content?: boolean }): Promise<QueryResult<{ manifest: Record<string, unknown>; content?: ReadableStream<Uint8Array> }>>
+
+  getJob(event: E, q: Read & { jobId: Uuid }): Promise<QueryResult<{ job: AuditJob }>>
+  cancelJob(event: E, c: Command<{ jobId: Uuid }>): Promise<CommandResult<AuditJob>>
+  retryJob(event: E, c: Command<{ jobId: Uuid }>): Promise<CommandResult<AuditJob>>
+  listJobs(event: E, q: Paged & { operation?: string; state?: JobState; from?: Instant; to?: Instant }): Promise<QueryResult<Page<AuditJob>>>
+  readControlHistory(event: E, q: Paged & { operation?: Code; outcome?: Outcome; from?: Instant; to?: Instant }): Promise<QueryResult<Page<AuditControlEntry>>>
+
+  runWork(event: E, input: { jobId?: Uuid; occurrenceId?: Id; operation: WorkOperation; claim?: WorkClaim }): Promise<CommandResult<{ claim: WorkClaim | null; job?: AuditJob }>>
+  readOutbox(event: E, input: { limit?: number }): Promise<QueryResult<{ claims: OutboxClaim[] }>>
+  acknowledgeOutbox(event: E, input: { claimId: Id; fence: Id; result: { status: 'delivered' | 'uncertain' | 'failed'; reference?: Id } }): Promise<CommandResult<{ state: 'delivered' | 'uncertain' | 'pending' }>>
+  relay(input: { event: E; limit?: number; publish(claim: OutboxClaim): Promise<{ status: 'delivered' | 'uncertain' | 'failed'; reference?: Id }> }):
+    Promise<QueryResult<{ delivered: number; uncertain: number; pending: number }>>          // needs audit.worker
+  tasks(binding: { event(): Promise<E>; publish?(claim: OutboxClaim): Promise<{ status: 'delivered' | 'uncertain' | 'failed'; reference?: Id }> }): readonly { name: string; every: number; run(): Promise<void> }[]   // every: seconds
+  ready(): Promise<AuditHealth['readiness']>
+  close(): Promise<void>                        // stop admitting, settle or persist in-flight intent
+}
+type WorkOperation = 'reconcile' | 'verify' | 'coverage' | 'retention' | 'hold-review' | 'anchor' | 'export' | 'import' | 'exchange' | 'disposition' | 'report' | 'outbox' | 'cleanup'
+type WorkClaim = { claimId: Id; fence: Id; expiresAt: Instant; checkpoint?: string }
+function createAudit<E>(options: AuditOptions<E>): Audit<E>
+```
+
+`submit`, `submitBatch`, `reconcileReceipt`, `retention`, `runWork`, `readOutbox`, `acknowledgeOutbox`, `relay` and `tasks` are server and worker only. No browser endpoint exposes them.
+
+### HTTP API and typed client
+
+Default relocatable prefix `/api/audit`. GET encodes `purpose`, scope and non-sensitive selectors as query parameters; sensitive selectors go in POST bodies.
+
+```ts
+function createAuditHttpHandler<E>(input: { audit: Audit<E>; baseUrl: string; prefix?: string; event?: (request: Request) => E }):
+  (request: Request) => Promise<Response>
+function createAuditClient(input: { fetch: typeof fetch; prefix?: string; headers?: () => Record<string, string> }):
+  Pick<Audit<never>, HttpOperation>       // same names, arguments without `event`, same results
+```
+
+| Operation (`HttpOperation`) | Method and path |
+|---|---|
+| `catalogue` | GET `/definitions` |
+| `changeDefinition` | POST `/definitions/changes` |
+| `getPolicy` | GET `/policy` |
+| `query` | POST `/evidence/query` |
+| `resourceQuery` | POST `/resources/query` |
+| `detail` | GET `/evidence/{id}` |
+| `verify` | POST `/verification` |
+| `anchor`, `verifyAnchor` | POST `/anchors`, `/anchors/verify` |
+| `recordCheckpoint` | POST `/checkpoints` |
+| `coverage` | POST `/coverage/query` |
+| `openReview` | POST `/reviews` |
+| `recordReview` | POST `/reviews/{id}/entries` |
+| `review`, `getReview` | POST `/reviews/query`, GET `/reviews/{id}` |
+| `hold`, `release`, `listHolds` | POST `/holds`, `/holds/{id}/release`, `/holds/query` |
+| `dispose`, `listDispositions` | POST `/dispositions`, `/dispositions/query` |
+| `exportEvidence`, `getExport` | POST `/exports`, GET `/exports/{id}` |
+| `importEvidence` | POST `/imports` |
+| `exchange`, `exchanges` | POST `/exchanges`, `/exchanges/query` |
+| `activateAuthority` | POST `/exchanges/{id}/activate` |
+| `attest` | POST `/attestations` |
+| `health` | GET `/health` |
+| `getReport`, `exportReport`, `getReportExport` | POST `/reports/query`, `/reports/exports`, GET `/reports/exports/{id}` |
+| `getJob`, `listJobs` | GET `/jobs/{id}`, POST `/jobs/query` |
+| `cancelJob`, `retryJob` | POST `/jobs/{id}/cancel`, `/jobs/{id}/retry` |
+| `readControlHistory` | POST `/controls/query` |
+
+- A path `{id}` supplies the matching identifier; a different value in the body is refused.
+- Request bodies are closed UTF-8 JSON of at most 64 KiB with `Content-Type: application/json`.
+- State-changing requests require an `Origin` equal to `baseUrl`'s origin; otherwise 403.
+- Every response has `Cache-Control: no-store`.
+- Success bodies are the typed results above. Failures are `application/problem+json` (RFC 9457) with `type`, `title`, `status`, `code`, `messageKey`, `outcome` and, when authorised, `operationId` or job reference.
+- `getExport` and `getReportExport` with `content=true` stream the bounded content after rechecking disclosure.
+
+| Status | Meaning |
+|---|---|
+| 200 | Qualified query or check, or committed command. A completed check with a `failed` result is 200 |
+| 201 | A newly created identified resource |
+| 202 | Durable pending intent only |
+| 400 / 401 / 403 / 404 | Invalid / unauthenticated / forbidden or insufficient assurance / non-disclosing absent |
+| 409 / 413 / 415 / 429 | Conflict / too large / unsupported content type / throttled with bounded `Retry-After` |
+| 503 / 500 | Unavailable or unknown commitment / unexpected safe failure |
+
+HTTP status alone never determines commitment; read the outcome.
+
+### Behaviour
+
+**Scope and ownership.** Audit derives every scope from `resolveScope` and its own records, never from a request field, identifier format, session, organisation name or parent group. Each custody stream is one complete scope and source, with its own ordered evidence, control and review commitments. Authorisation is rechecked when a command runs, when work executes, when a result is viewed and when content is downloaded. A grant on one scope discloses nothing, including counts, names or existence, about another.
+
+| Context | Rule |
+|---|---|
+| Infrastructure | Keeps its own evidence. Technical access or database ownership gives no evidence rights |
+| Installation | Installation-system evidence only for explicit installation grants; no automatic tenant records, actors or counts. Cross-tenant investigation needs each target scope, purpose, fresh assurance and any required approval |
+| Tenant and organisation | Tenant isolation plus owning group. Neither organisation relationship, tenant hierarchy nor group hierarchy gives access |
+| Personal | Custody belongs to the personal group. Being the actor or account holder gives no read access; subject access is a qualified disclosure |
+| Public or anonymous | Captured only by a trusted producer. No anonymous submission, search, receipt lookup or public link |
+
+**Intake.** In order: verify producer and scope; bound and validate the assertion; if the identity exists in the same scope and source, compare the immutable assertion and definition binding and return the original receipt (`AUDIT_DUPLICATE`, with current disposition) or `audit.idempotency_conflict`; otherwise require an active definition, permitted actor and outcome, permission, a time reading and an `admit` decision; then commit evidence, receipt and commitment in one transaction. A retry from another account, group or tenant never finds or moves the first receipt. An ambiguous commit returns `uncertain`. A refusal is never turned into acceptance. Quarantine is permitted only for explicitly authorised unaccepted input, isolated, restricted and expiring within 24 hours.
+
+| Capture tier | What the source may do |
+|---|---|
+| `standard` | Commit its event durably with its own outcome, continue, and reconcile custody later (target 5 minutes) |
+| `controlled` | Continue only as policy permits while pending capture is visible and reconciled (default 60 seconds) |
+| `critical` | Report the outcome final only after the required custody; otherwise refuse or hold an approved pending state (default 2 seconds local) |
+
+Evidence of an attempted or authorised action is never evidence of completion. Where a critical action needs prior evidence, submit the attempt before the effect and the actual outcome afterwards.
+
+**Commitments.** Each commitment is Cryptographic `sha256-v1` over the RFC 8785 canonical UTF-8 JSON of the closed object `{ schemaVersion: 1, purpose: 'audit.commitment', recordKind, digestProfile: 'sha256-v1', scope, sequence, previousCommitment, record }`. `previousCommitment` is the previous digest's lower-case hex, `null` only for the first record. `record` holds the immutable accepted assertion, evidence identity, provenance, receipt and recording time, applied definition, policy, classification, region, retention and import binding. Absent optional fields are omitted; set-like arrays are sorted by canonical encoded value; ordered arrays keep their order. Commitments exclude themselves, disposition, review status and derived fields. Canonicalisation vector: the object
+
+```json
+{"digestProfile":"sha256-v1","previousCommitment":null,"purpose":"audit.commitment","record":{"evidenceId":"6f1c2a9e-3b5d-4c7a-9e21-0a4b8c6d2f13","sourceEventId":"order-1001-approved"},"recordKind":"evidence","schemaVersion":1,"scope":{"authorityDomain":"application","installationId":"inst-1","scopeKind":"tenant","source":"orders","tenantId":"tenant-1"},"sequence":1}
+```
+
+has digest `40c1affaff944501d6c6319179fa08bf25ffed717c8b1e9ae7806317d47b876c`. Its `record` is abbreviated to fix the encoding only. The Cryptographic context uses `installation`, `source: 'audit'`, `purpose: 'commitment'`, the tenant and group where present, and scope `platform` for installation-system, `tenant`, `group` or `personal`.
+
+**Integrity and coverage.** Integrity and coverage are independent. A negative result (`failed`, `incomplete`) differs from an unavailable check (`audit.verification_unavailable`). Unchecked records never count as checked. Missing checkpoints, removed content, unsupported proof, lost keys, stale restoration and unverified time are reported as limitations. Audit cannot prove an event that was never emitted or expected, or that a source told the truth. Database-local commitments do not protect against a custodian who rewrites both data and metadata; only a verified independent witness adds that assurance, for the witnessed prefix only.
+
+**Cursors.** Opaque, bound to filter, direction, scope, cutoff and current access. An invalid or stale cursor needs a new query and never widens scope. Pages share one cutoff. Empty results are distinct from withheld, unavailable and incomplete ones. `asOf` shows what was known at the cutoff, subject to current disclosure and disposal.
+
+**Preservation and disposition.** A hold needs lawful scope, a review date and release authority; review never auto-releases. A held item is never disposed of. Disposal needs elapsed retention, current verified time, a verified disposition approval and residual policy. It commits a disposition record and removes content in one local transaction; surviving receipts and commitments are kept only where lawful, and a digest is not assumed anonymous. Conflicting duties block the item and report `audit.policy_conflict`. The same rules cover review and control records, import links, derived views and recovery copies. Logical deletion is never reported as physical destruction. Replay never restores removed content.
+
+**Export and import.** Packages are a canonical UTF-8 JSON manifest with JSON or NDJSON records. CSV is a minimised human-readable projection (RFC 4180, formula-injection safe), not an integrity proof. At most 10,000 records per package page; larger scopes use durable segmented jobs. Staged packages expire within 24 hours and cannot be downloaded after revocation. Import validates manifest, count, size, schema, profile, digest, provider trust, scope and admission per assertion; it keeps the external receipt and each local receipt separate, and an identical package reconciles.
+
+**External authority** is disabled by default. A partition is a complete scope, evidence class and half-open interval; partitions never overlap and are enumerated, never wildcarded. Activation needs a recorded intent with a fixed cutoff, verified complete transfer, legal placement and preservation compatibility, an independent witness, a separate fresh critical approval and provider fencing for the same partition. Uncertain activation blocks writes to the partition. There is no automatic fallback to local custody; reversal is an equally verified transfer.
+
+**State transitions.**
+
+| Item | Transitions |
+|---|---|
+| Definition | `staged` → `active` → `retired`; no reactivation of a retired version |
+| Receipt | `pending` → `accepted` or `rejected`; `uncertain` → the same identity's `accepted` or `rejected` |
+| Evidence disposition | `retained` ↔ `restricted`; either → `redacted` → `disposed`; `disposed` is final |
+| Review | `open` ↔ `closed`; entries only while open, except `reopen` |
+| Hold | `requested` → `applied` or `refused` or `uncertain`; `applied` → `released` |
+| Disposition | `pending` → `applied`, `partial`, `refused` or `uncertain` |
+| Exchange | `intended` → `pending` → `confirmed`, `refused` or `uncertain` → `reconciled` |
+| Job | `queued` → `running` → `completed`, `partial`, `failed` or `uncertain`; `queued` or `running` → `cancel-requested` → `cancelled` |
+| Outbox | `pending` → `claimed` → `delivered` or `uncertain`; expired claims return to `pending` |
+
+**Concurrency and idempotency.** Commands are idempotent by scope, operation and `requestId`; the same identity with different inputs is a conflict. `expectedRevision` guards changes. Transitions are serialised per stream or resource, never globally. Batches report each item; no atomicity across streams. External calls use committed intent and receipt reconciliation; no transaction stays open across a provider call.
+
+**Jobs and recurrence.** Work larger than the synchronous bound becomes a durable job with fixed parameters and cutoff, fenced claims, heartbeat and checkpoints. One active job per operation, scope and cutoff; later occurrences coalesce behind it; missed runs resume from the last completed watermark. Retry keeps the identity: at most 8 attempts over 24 hours with delays from 1 second to 1 hour, then a visible exception. Cancellation stops at a safe point and keeps committed effects. Retries never extend a source's deadline.
+
+| Task name | Default interval | Effect |
+|---|---|---|
+| `audit.reconcile` | 60 s | Resolve pending and uncertain intake and exchanges |
+| `audit.outbox` | 60 s | Deliver outbox claims through `publish` when supplied; expire temporary artefacts daily |
+| `audit.retention` | 1 h | Evaluate eligible items individually |
+| `audit.hold-review` | 24 h | Raise due holds |
+| `audit.verify`, `audit.coverage` | 24 h per active stream | Segmented checks at a fixed cutoff |
+| `audit.anchor` | 24 h when enabled | Witness a committed prefix |
+
+Unattended retention uses a workload identity and needs both `audit.retention.run` and `audit.dispose`. A provider that never grants a critical permission to a service identity refuses each candidate; nothing is disposed of and the items are reported overdue.
+
+**Timeouts, degradation and recovery.** Local calls have a 2-second deadline, provider calls 10 seconds, worker slices 30 seconds and long jobs 24 hours. When a dependency is missing, only operations that stay valid continue: for example, permitted reads while admission policy is unavailable. If required control evidence cannot be committed, disclosure and success are withheld; a denial stays denied. Startup validates resources, migrations, profile versions, definitions, policy, time evidence and recovery state. After restore, Audit reconciles source watermarks, outboxes, dispositions and witnesses before use, never revives erased content or revoked access, and reports unrecovered custody as an explicit gap.
+
+**Limits.**
+
+| Item | Limit |
+|---|---|
+| Assertion / HTTP command | 16 KiB / 64 KiB |
+| Batch / query page / retention candidates / linked IDs per command | 100 / 500 / 100 / 100 |
+| Concurrency | 8 intake calls per tenant (installation contexts share one allocation); 4 background jobs per installation |
+| Rate | 100 intake attempts/s per allocation, burst 200; 20% capacity reserved for critical work |
+| Reports | 366 days, 3 dimensions, 1,000 cells per page |
+| Capacity | Warn at 70% or oldest controlled claim 30 s; refuse non-critical at 85%; never admit beyond safe durable capacity |
+
+**Supported workload**, on real PostgreSQL: 50 accepted assertions/s for 15 minutes over 10 streams with 16 callers and 4 KiB payloads, p95 ≤ 250 ms and p99 ≤ 1 s; at least 1,000,000 retained records over two tenants with 8 concurrent queries, p95 ≤ 500 ms and detail ≤ 250 ms; 10,000 records verified in 15 s and exported in 30 s; intake at least 40/s and p95 ≤ 500 ms during one verification and one export; recovery point ≤ 5 minutes and recovery time ≤ 30 minutes.
+
+**Caching** is optional and only for public definitions, authorised derived counts and short-lived plans, keyed by full scope, source, audience, purpose, permission and policy revision and data revision, with a 60-second default. Never cache sensitive evidence, approvals, receipts, verification results or keys in shared or client caches.
+
+### Producer relay
+
+```ts
+type Claim<E> = { claimId: Id; event: E; assertion: AuditAssertion }
+interface SourceOutbox<E> {
+  claim(): Promise<Claim<E> | null>
+  checkpoint(claimId: Id, receipt: AuditReceipt & { status: 'accepted' }): Promise<{ status: 'recorded' | 'unknown' }>
+}
+type RelayResult =
+  | { status: 'idle' }
+  | { status: 'unavailable' | 'rejected' | 'uncertain'; code: string }
+  | { status: 'pending' | 'checkpointed' | 'checkpoint-uncertain'; receipt: AuditReceipt }
+function createAuditRelay<E>(o: { audit: Pick<Audit<E>, 'submit'>; source: SourceOutbox<E> }): { runOne(): Promise<RelayResult> }
+function createAuditIntake<E, C>(o: { audit: Pick<Audit<E>, 'submit'>; resolveClaim(claim: C): Promise<{ event: E; assertion: AuditAssertion } | null> }): (claim: C) => Promise<AuditReceipt>
+```
+
+The source owns its outbox. Only an `accepted` receipt may be checkpointed; keep the claim and the assertion unchanged otherwise. Transport acknowledgement is not custody.
+
+### Events
+
+```ts
+interface AuditEvent {
+  eventId: Uuid; source: 'audit'; type: `audit.${string}`; version: 1; scope: Scope
+  sourceRevision: Revision; effectiveAt: TimeObservation; recordedAt: TimeObservation
+  correlationId?: Id; causationId?: Id; data: Record<string, string | number | boolean>
+}
+type OutboxClaim = { claimId: Id; fence: Id; event: AuditEvent; digest: Digest; attempt: number; expiresAt: Instant }
+```
+
+| Type (`audit.` prefix) | `data` |
+|---|---|
+| `custody.accepted`, `custody.disposition_changed` | `evidenceId`, `disposition`, `revision` |
+| `definition.changed`, `policy.applied` | `definitionId`, `revision`, `outcome` |
+| `coverage.changed`, `integrity.checked` | `verificationId` or `checkpointId`, `cutoff`, `status`, `count` |
+| `review.changed`, `hold.changed` | `reviewId` or `holdId`, `revision`, `state` |
+| `exchange.changed`, `authority.changed` | `exchangeId`, `status`, `partitionRef` |
+| `job.changed`, `recovery.changed` | `jobId`, `kind`, `status`, `checked` |
+| `exception.raised`, `exception.resolved` | `exceptionRef`, `reason`, `state` |
+
+Delivery is at least once, ordered per stream where causal, with a stable `eventId`; consumers deduplicate. Events carry no evidence content, actor secrets or broad personal data, and are never authority. Expired replay history is reported; reconcile through the public queries.
+
+### Diagnostics and self-accountability
+
+```ts
+interface AuditDiagnosticSignal {            // a subset of Logging's DiagnosticInput; the host adds its policy references
+  version: 1; eventId: Uuid; code: `audit.${string}`; severity: 'debug' | 'info' | 'warn' | 'error' | 'fatal'
+  occurrenceTime: Instant; context: { operation: Code }; correlationId?: Id; category: Code
+  attributes?: Record<string, number | boolean | string>
+}
+```
+
+| Code (`audit.` prefix) | Severity |
+|---|---|
+| `lifecycle.started`, `lifecycle.ready`, `lifecycle.stopped`, `recovery.completed`, `job.completed`, `job.cancelled` | info |
+| `intake.rejected`, `producer.untrusted`, `access.denied`, `capacity.throttled`, `capacity.pressure`, `verification.unavailable`, `coverage.gap`, `source.stalled`, `retention.refused`, `policy.conflict`, `approval.invalid`, `job.overdue`, `diagnostic.handoff_unavailable` | warn |
+| `lifecycle.failed`, `migration.failed`, `configuration.invalid`, `intake.uncertain`, `persistence.failed`, `provider.timeout`, `integrity.failed`, `key.compromised`, `reconciliation.failed`, `recovery.required`, `recovery.failed`, `retention.failed`, `exchange.failed`, `witness.failed`, `exchange.uncertain`, `witness.uncertain`, `outbox.failed`, `job.failed` | error |
+| `capacity.exhausted`, `control.unavailable` | fatal |
+
+Signals are bounded and never block or undo custody, carry payloads or recurse. A collector maps them to Logging's non-blocking `submit`, not a durable submission on the custody path.
+
+Audit records its own significant actions in a separately protected control history of family 14, without calling its public intake: `audit.control.` `bootstrap`, `authority_assigned`, `authority_revoked`, `recovery`, `access`, `disclosure`, `export`, `denied`, `definition_changed`, `policy_changed`, `profile_changed`, `key_changed`, `verification`, `coverage`, `anchor`, `attestation`, `review_changed`, `hold_changed`, `disposition`, `import`, `exchange`, `authority_transfer`, `capture_failure`, `integrity_failure`, `control_failure`, `recovery_gap`. Protected reads, exports and control changes commit this evidence before returning. At installation, initial authority is recorded through ordinary registered intake by the bootstrap workload at the authority establishment stage; there is no public bootstrap endpoint.
+
+### Errors
+
+The catalogue conforms to Error Normalisation schema 1: `source: 'audit'`, `revision: '1'`, one definition per row with `inputCode` `AUDIT_<SUFFIX>`, `code` `audit.<suffix in lower case>` and `messageKey` `audit.error.<suffix in lower case>`. `AUDIT_ACCEPTED` and `AUDIT_DUPLICATE` are success codes, not errors. Severity: I info, W warning, E error, C critical. Retry: N no, Y conditional (after reauthorisation, correction or reconciliation of the same identity), U unknown.
+
+| Category | Suffix (severity, retry) |
+|---|---|
+| `invalid` | INVALID_COMPOSITION (E,N), INVALID_BASELINE (E,N), INVALID_DEFINITION (W,N), DEFINITION_CONSTRAINT (W,N), EFFECTIVE_TIME_PAST (W,N), INVALID_ASSERTION (W,N), UNSUPPORTED_DEFINITION (W,N), INVALID_QUERY (W,N), INVALID_CONTROL (W,N), INVALID_SCHEMA_VERSION (W,N), INVALID_PACKAGE (W,N) |
+| `unauthenticated` | UNAUTHENTICATED (W,Y) |
+| `forbidden` | BASELINE_UNSATISFIED (C,N), UNTRUSTED_PRODUCER (W,N), DENIED (W,N), INSUFFICIENT_ASSURANCE (W,Y), APPROVAL_REQUIRED (W,Y), APPROVAL_INVALID (W,N), POLICY_REQUIRED (E,Y), KEY_COMPROMISED (C,N), EXTERNAL_ASSERTION_UNTRUSTED (W,N) |
+| `not_found` | EVIDENCE_NOT_FOUND (I,N), HOLD_NOT_FOUND (I,N), REVIEW_NOT_FOUND (I,N), JOB_NOT_FOUND (I,N) |
+| `conflict` | DUPLICATE_DEFINITION (W,N), DEFINITION_RETIRED (W,N), DEFINITION_REVISION_CONFLICT (W,Y), POLICY_CONFLICT (E,Y), IDEMPOTENCY_CONFLICT (W,N), SEQUENCE_CONFLICT (W,N), EXTERNAL_IDENTITY_CONFLICT (W,N), ANCHOR_INTENT_CONFLICT (W,N), HOLD_RELEASED (I,N), EVIDENCE_DISPOSED (I,N), REVIEW_CLOSED (W,Y), PRESERVATION_HOLD (W,Y), RETENTION_NOT_ELIGIBLE (I,Y), INTEGRITY_FAILED (C,N), COVERAGE_INCOMPLETE (W,Y), EXTERNAL_UNVERIFIED (E,Y), AUTHORITY_CONFLICT (C,N), JOB_CONFLICT (W,Y), JOB_CANCELLED (I,N) |
+| `throttled` | RATE_LIMITED (W,Y) |
+| `unavailable` | POLICY_UNAVAILABLE (E,Y), RESIDUAL_ERASURE_UNAVAILABLE (E,Y), ATTACHMENT_UNAVAILABLE (W,Y), TIME_UNAVAILABLE (E,Y), CAPACITY_EXHAUSTED (C,Y), SEQUENCE_EXHAUSTED (C,N), JOURNAL_EXHAUSTED (C,N), CONTROL_EXHAUSTED (C,N), UNAVAILABLE (E,Y), CUSTODY_UNCERTAIN (E,Y), CONTROL_UNCERTAIN (C,Y), VERIFICATION_UNAVAILABLE (E,Y), CRYPTOGRAPHIC_UNAVAILABLE (C,Y), WITNESS_UNAVAILABLE (E,Y), WITNESS_UNCERTAIN (E,Y), EXTERNAL_UNAVAILABLE (E,Y), EXTERNAL_UNCERTAIN (E,Y), TIMEOUT (E,Y), RECOVERY_REQUIRED (C,Y) |
+| `internal` | INTERNAL (E,U) |
+| `unclassified` | UNKNOWN (E,U) |
+
+Validation, denial and precondition failures are `not_committed` unless the original receipt is returned. Capacity, provider and time failures before a known commit are `not_committed`; an ambiguous commit or external effect is `uncertain`. Unknown codes project to a generic unclassified error.
 
 ## Permissions
 
-audit.submit: trusted producer submission to its registered stream. audit.query: sensitive stream summary read. audit.verify: privileged stream integrity check. audit.checkpoint: source checkpoint registration; audit.preserve: hold/release; audit.dispose: controlled content disposal; audit.review: append review annotations/disputes/findings; audit.review.read: protected journal read; audit.coverage: checkpoint reconciliation; audit.health: scoped health; audit.attest: durable integrity statement; audit.export: protected minimised export; audit.catalogue: evidence definitions; audit.detail: protected evidence provenance. audit.definition.change: taxonomy activation/retirement; audit.resource.query: exact resource view; audit.retention.run: scheduled scan; audit.anchor/audit.anchor.verify: independent witness operations; audit.exchange: external custody reference exchange; audit.import: classified external assertion intake; audit.exchange.read: receipt history. All denied unless the trusted decision explicitly permits.
+Distinct grants, not role names; `+` requires all. Every permission is denied unless the current decision allows it. Producer rights give no review rights; review rights give no export, policy or disposition rights. Parent tenancy, group membership, administrator title, being the recorded actor or creator, and infrastructure access give nothing.
+
+`auditPermissions[permission]` is `{ name, resourceType, risk, effect }`, where `name` is the registration form `<resource>:<action>`: the permission with its last dot replaced by a colon.
+
+| Permission | Registration name | Risk | Guards |
+|---|---|---|---|
+| `audit.submit` | `audit:submit` | medium, service | `submit`, `submitBatch`, `reconcileReceipt` for a registered source |
+| `audit.checkpoint` | `audit:checkpoint` | medium, service | `recordCheckpoint` by the authoritative source |
+| `audit.worker` | `audit:worker` | medium, service | `runWork`, outbox; plus the underlying permission |
+| `audit.catalogue` | `audit:catalogue` | high | `catalogue` |
+| `audit.policy.read` | `audit.policy:read` | high | `getPolicy` |
+| `audit.definition.change` | `audit.definition:change` | critical | `changeDefinition` |
+| `audit.query` | `audit:query` | high | `query` |
+| `audit.resource.query` | `audit.resource:query` | high | `resourceQuery`, that target only |
+| `audit.detail` | `audit:detail` | high | `detail` |
+| `audit.verify` | `audit:verify` | high | `verify` |
+| `audit.anchor` | `audit:anchor` | high | `anchor` |
+| `audit.anchor.verify` | `audit.anchor:verify` | high | `verifyAnchor` |
+| `audit.coverage` | `audit:coverage` | high | `coverage` |
+| `audit.review` | `audit:review` | high | `openReview`, `recordReview` |
+| `audit.review.read` | `audit.review:read` | high | `review`, `getReview` |
+| `audit.preserve` | `audit:preserve` | critical | `hold`, `release` |
+| `audit.preserve.read` | `audit.preserve:read` | high | `listHolds` |
+| `audit.dispose` | `audit:dispose` | critical | `dispose`; with `audit.retention.run`, `retention` |
+| `audit.disposition.read` | `audit.disposition:read` | high | `listDispositions` |
+| `audit.retention.run` | `audit.retention:run` | high, service | `retention` |
+| `audit.export` | `audit:export` | critical | `exportEvidence`, `getExport` |
+| `audit.import` | `audit:import` | high | `importEvidence` with `audit.exchange` |
+| `audit.exchange` | `audit:exchange` | critical | `exchange`, `importEvidence`, `activateAuthority` |
+| `audit.exchange.read` | `audit.exchange:read` | high | `exchanges` |
+| `audit.authority.change` | `audit.authority:change` | critical | `activateAuthority` with `audit.exchange` |
+| `audit.attest` | `audit:attest` | high | `attest` |
+| `audit.health` | `audit:health` | high | `health` |
+| `audit.report.read` | `audit.report:read` | high | `getReport`; with `audit.report.export`, report export |
+| `audit.report.export` | `audit.report:export` | critical | `exportReport`, `getReportExport` |
+| `audit.job.read` | `audit.job:read` | high | `getJob`, `listJobs` |
+| `audit.job.control` | `audit.job:control` | high | `cancelJob`, `retryJob`; plus the underlying permission |
+| `audit.control.read` | `audit.control:read` | high | `readControlHistory` |
+
+Protected reads, verification and administration need at least AAL2 for people. Export, disposition, authority activation and protected baseline or key changes need phishing-resistant AAL2 within 900 seconds, or stricter policy, plus approval where required. Services need authenticated scoped workload authority; human assurance is never fabricated for them. Approvals bind to the exact operation, scope, request, revision and inputs.
 
 ## Screens
 
-Optional Nuxt entry `@nuxt-layers/audit/nuxt` provides the artefact-owned `app/` contribution. Host must extend `@nuxt-layers/ui` alongside it and compose Theme Manager; use public #components only. Host imports `{ AuditOperator }` from Nuxt's generated `#components` in an authorised route, or omits the Nuxt entry and component entirely for headless operation. The SFC subpath identifies component source, not a standalone typed interface. No automatic page or API routes. Disable presentation by omitting the optional Nuxt contribution and the component mount; no automatic routes, styles or endpoints are installed by the core. Pass authorised `sources: {id,label}[]`, opaque `purpose`, `invoke(request): Promise<OperatorResult>`, optional locale/timeZone and messages overrides (`@nuxt-layers/audit/operator-messages` exports auditMessages). Set allowCommands=true only for an authorised administration audience; server permissions and approval remain mandatory regardless. Overview, timeline/provenance, integrity/coverage/witness, definition inventory, review, exports/attestations and governed controls. The overview automatically requests scoped health on client mount and source change; refresh is explicit, counts are unavailable until a real observation arrives, and integrity/coverage remain unverified until separately checked. Selecting an action does not execute it; cancellation clears the pending form and server approval remains authoritative. The host owns route/menu placement, Vue runtime, authentication, theme, CSRF, no-store and no-framing headers. Use Theme Manager public presentation CSS and import `@nuxt-layers/audit/tailwind.css` or scan the installed Audit app source in the host Tailwind build. Without Theme Manager, no competing style is applied. No browser storage. `@nuxt-layers/audit/operator-server` exports createAuditOperator({audit,allow}); allow(event,{operation,input,mode}) must independently bind the authenticated audience, source, purpose, operation and request security; true alone does not replace the core decision. The returned handler accepts typed OperatorRequest and returns OperatorResult; host maps to an authenticated HTTP endpoint and calls via its typed callback. Limit request body and never expose submit or worker adapters through this bridge. No routes are registered; omit the component and bridge for fully headless use.
+Optional. Headless operation is complete without them. Disable by omitting the Nuxt layer, or set `audit: { presentation: false }`; `audit.pages.enabled: false` keeps components only; `audit.pages.paths` moves pages, keeping their parameters. Default base path `/audit`.
 
-Independent Nuxt and real-provider acceptance is owned by [nuxt-layers-test/audit-test](https://github.com/nuxt-layers-test/audit-test). It consumes the packaged public exports only. The artefact retains a headless composition example; `pnpm check:composition` checks its 50-line budget. The independent consumer measures its own complete capability-specific Nuxt composition.
+```ts
+export default defineNuxtConfig({ extends: ['@nuxt-layers/ui', '@nuxt-layers/theme-manager', '@nuxt-layers/audit/nuxt'] })
+```
+
+| Page, default path | Component | Shows and does | Operations |
+|---|---|---|---|
+| Overview `/audit` | `AuditOverview` | Scope and source selector, readiness, counts, backlog, integrity, coverage, holds, reviews, jobs, exceptions | `health`, `catalogue`, `coverage`, `getReport`, `listJobs` |
+| Evidence `/audit/evidence` | `AuditEvidenceList` | Filtered timeline, stable sort and paging, export selection | `query`, `resourceQuery` |
+| Detail `/audit/evidence/:id` | `AuditEvidenceDetail` | Assertion, provenance, all times and quality, commitments, links, removed fields marked | `detail`, `review`, `listHolds` |
+| Integrity `/audit/integrity` | `AuditIntegrity` | Ranges, gaps, witness, limitations, progress | `verify`, `coverage`, `anchor`, `verifyAnchor`, `attest` |
+| Definitions `/audit/definitions` | `AuditDefinitions` | Catalogue, history, policy, staged changes with impact | `catalogue`, `changeDefinition`, `getPolicy` |
+| Reviews `/audit/reviews`, `/audit/reviews/:id` | `AuditReviews`, `AuditReviewDetail` | Open, assign, annotate, dispute, find, close, reopen | `openReview`, `recordReview`, `review`, `getReview` |
+| Preservation `/audit/retention` | `AuditRetention` | Eligible, held, overdue; impact preview, confirmation, per-item results, backup status | `hold`, `release`, `listHolds`, `dispose`, `listDispositions` |
+| Portability `/audit/portability` | `AuditPortability` | Export, download, import receipts, exchanges, activation when enabled | `exportEvidence`, `getExport`, `importEvidence`, `exchange`, `exchanges`, `activateAuthority`, `attest` |
+| Operations `/audit/operations` | `AuditOperations` | Health, control history, capacity, jobs | `health`, `readControlHistory`, `listJobs`, `getJob`, `cancelJob`, `retryJob`, `getReport` |
+| Reports `/audit/reports` | `AuditReports` | Measures, filters, totals, denominators, suppression, export | `getReport`, `exportReport`, `getReportExport` |
+
+Every component takes `client: ReturnType<typeof createAuditClient>`, `selection: ScopeSelection`, `purpose: Code` and optional `locale`, `timeZone`; detail components also take `id: Uuid`. It emits `navigate` with `{ page, id? }` and `scope-change` with a `ScopeSelection`. No slots are public.
+
+`AuditOperator` remains as a single-component compatibility surface: props `sources: { id, label }[]`, `purpose`, `invoke(request): Promise<OperatorResult>`, optional `allowCommands` (default `false`), `locale`, `timeZone`, `messages`; `createAuditOperator({ audit, allow })` is its server bridge. `OperatorRequest` is `{ operation, input }` for the operations above; `allow(event, request & { mode: 'read' | 'command' })` must bind audience, scope, purpose and request security, and never replaces Audit's own decision.
+
+Styling uses Theme Manager's public vocabulary and UI components only. Messages use the `audit.view.*`, `audit.status.*`, `audit.validation.*`, `audit.confirm.*`, `audit.error.*` and `audit.event.*` key families; en-GB is complete and the fallback; BCP 47 and right-to-left are supported; evidence values and source codes are never translated; original UTC and time quality stay visible. Help topics: `audit.overview`, `audit.evidence`, `audit.integrity`, `audit.definitions`, `audit.review`, `audit.retention`, `audit.portability`, `audit.operations`, `audit.reports`, `audit.capture`, `audit.integration`.
 
 ## Headless surface
 
-All operations use the returned service. No Nuxt or HTTP dependency.
+The service, HTTP handler, client, relay and tasks above need no Nuxt or GUI. A screen a consumer draws itself must still:
+
+- take identity, scope and permission only from the server; it decides nothing;
+- show only permitted actions and data, and reauthorise deep links and downloads;
+- distinguish loading, empty, unavailable, denied, partial, uncertain, conflict and confirmed success;
+- never show unmeasured or unchecked as zero, healthy or verified;
+- offer reconciliation, not a duplicate action, after an uncertain result;
+- confirm consequential actions with scope, effect and limitations, and use the designated procedure interface for approval;
+- clear forms, cancel uncommitted actions and discard late results on scope change or revocation;
+- keep evidence out of browser storage, shared caches and server-rendered state shared between requests, and send `no-store` and framing protection;
+- meet WCAG 2.2 AA with keyboard and assistive technology, visible focus, reflow, and status not shown by colour alone.
 
 ## You will hit this
 
-Identifiers are 1–128 ASCII characters, beginning alphanumeric, followed by alphanumeric, dot, underscore, colon or hyphen. Use opaque identifiers, never passwords, tokens, personal names or free text. Stable producer identity and definitions are required for retries; changes to the fingerprint yield a conflict, never overwrite. Source sequence is optional and unique per stream, not proof of complete emission. Accepted evidence is immutable except the approved content-disposal transition; verification across disposed content is incomplete, not verified. Query/export show only disposition and receipt metadata for disposed rows. A local chain does not protect against privileged database rewrites or deletion of the entire stream. The separate control chain is database-local only, with no independent anchoring. DB-01 scoped role grants, tenant and cross-owner denial, independent recovery and real PostgreSQL acceptance remain mandatory; APP-02/03/04 apply at installation integration. Where qualified time is required, the host must demonstrate the relevant UTC-01 assurance evidence. Deployment-specific mandatory receipt/anchor policy remains the originator's responsibility. The host must configure real independent witnesses and custody providers; authority activation, full metadata/backup erasure and deployment-specific retention scheduling remain external decisions. Full control coverage and operational presentation are unverified; do not use for production evidential obligations.
+- Identifiers are 1–128 ASCII characters. Use opaque identifiers, never names, email addresses or tokens. Identifiers, digests and times may still be personal data.
+- Stable `sourceEventId` and definitions are essential: a changed assertion under the same identity is refused, never overwritten.
+- `sourceSequence` is unique per stream and does not prove complete emission. Coverage needs a checkpoint.
+- Time without separate assurance evidence is `unknown`. Where policy requires verified time, intake, retention, expiry and proof are refused.
+- Holding a role elsewhere does not let you read evidence; each Audit permission is granted explicitly, and wildcard roles must not cover high or critical ones.
+- Denied, hidden and absent records look the same.
+- `audit.health` counts that are absent were not measured.
+- Required providers are never replaced by defaults, fixtures or in-memory stores.
+- Content removed by disposition leaves integrity `incomplete`, not `verified`, for that content.
+
+## Conformance and compatibility
+
+### Contract substitute
+
+```ts
+import { createAuditSubstitute } from '@nuxt-layers/audit/testing'
+function createAuditSubstitute<E>(options: Omit<AuditOptions<E>, 'pool'> & {
+  test: true
+  faults?: (operation: string) => 'none' | 'unavailable' | 'uncertain-committed' | 'uncertain-not-committed' | 'timeout'
+}): Audit<E> & { reset(): void }
+```
+
+The substitute keeps state in memory and throws unless `test: true` and the runtime is not in production mode. It takes the same ports, so tests supply their own fixed clock and decisions. It must reproduce: validation and limits; the decision before every protected operation; scope isolation and indistinguishable absence; definitions and baseline; duplicate, conflict and sequence behaviour; receipts; every state transition; holds blocking disposal; cursors and cutoffs; self-accountability ordering; error codes, outcomes and HTTP mapping (through `createAuditHttpHandler`); events and at-least-once redelivery; and each injected fault. It never claims durability, verified time, witness assurance or performance: verification reports the limitation code `substitute`. It is not a second contract and grants no production bypass. A consumer's own substitute must follow this section too.
+
+### Versioning
+
+Semantic versioning of the package; the capability contract version is 1. Removing or renaming a member, changing its meaning or shape, adding a required input or port, or narrowing accepted input is breaking. Envelope `schemaVersion`, definition version, policy revision, proof profile, export `formatVersion` and error catalogue revision are versioned separately; unknown versions are refused without coercion. Accepted evidence keeps its original representation, profile and meaning across upgrades; migration adds a linked new commitment and never rewrites history. Deprecations are announced here with their replacement before removal.
+
+### Acceptance
+
+A conforming implementation demonstrates, with real PostgreSQL and conforming providers: every operation and HTTP mapping with equivalent typed and HTTP effects; all fourteen families and refusal of unsafe downgrades; capture tiers, duplicates, conflicts and ambiguous commits; detection of alteration, deletion, gaps and rollback without false verification; holds, disposition, restoration and residual limits; refusal of spoofed producers, revoked authority and cross-scope access across two tenants, parent and child tenancy, two groups and a multi-account person; review, derived views and cache invalidation; portability and import identity; control evidence without recursion; scheduled work interruption and retry; the supported workload; a headless consumer within the composition limit; and, when selected, accessible screens, localisation and help. Fixtures and this substitute are not acceptance evidence.
+
+### Earlier names
+
+Hosts using earlier Audit names migrate as follows. Earlier names are not part of this contract.
+
+| Earlier | Contract |
+|---|---|
+| `record` with `checkpoint` | `recordCheckpoint` |
+| `record` with `annotation`, `dispute`, `finding` | `openReview`, `recordReview` |
+| `record` with `hold`, `release`, `dispose` | `hold`, `release`, `dispose` |
+| `approveLifecycle`, `approveGovernance` | `approvals.verify` |
+| `now`, time quality `qualified` | `clock`, `verified` |
+| `targetType`, `targetId`, `correlation` | `target`, `correlationId` |
+| `audit.stream` resource type | Resource type per permission |
+
+Records accepted under an earlier commitment representation keep it and are labelled as such; new commitments link to them and never recompute them silently.

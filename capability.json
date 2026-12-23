@@ -1,0 +1,308 @@
+{
+  "schemaVersion": "1",
+  "name": "@nuxt-layers/audit",
+  "version": "0.0.0",
+  "classification": "platform",
+  "status": "target-contract",
+  "provides": [
+    {
+      "capability": "Audit",
+      "contractVersion": "1",
+      "interfaces": [
+        "evidence-definition",
+        "evidence-intake",
+        "evidence-query",
+        "integrity-and-completeness",
+        "evidence-review",
+        "retention-and-preservation",
+        "evidence-portability",
+        "coverage-and-reconciliation",
+        "health-and-control-evidence",
+        "evidence-attestation",
+        "audit-errors",
+        "audit-http",
+        "audit-presentation",
+        "help-resources",
+        "internationalisation-resources",
+        "audit-events",
+        "audit-jobs",
+        "audit-reports",
+        "audit-configuration",
+        "audit-diagnostics",
+        "audit-schema",
+        "audit-control-history",
+        "audit-worker",
+        "audit-authority"
+      ]
+    }
+  ],
+  "requires": [
+    {
+      "capability": "ErrorNormalisation",
+      "contractVersion": "^0.1",
+      "optional": false,
+      "purpose": "Safe projection of the Audit error catalogue."
+    },
+    {
+      "capability": "UuidGenerator",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": false,
+      "interfaces": [
+        "generate-uuid"
+      ],
+      "purpose": "Evidence and control identities."
+    },
+    {
+      "capability": "Cryptographic",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "content-digests",
+        "cryptographic-profiles"
+      ],
+      "purpose": "Evidence and control commitments."
+    },
+    {
+      "capability": "Authentication",
+      "contractVersion": "^2",
+      "optional": false,
+      "interfaces": [
+        "authentication-assertion"
+      ],
+      "purpose": "Caller and producer assurance through host ports."
+    },
+    {
+      "capability": "Identity",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "standing-query"
+      ],
+      "purpose": "Current standing, tenant and group."
+    },
+    {
+      "capability": "Authorisation",
+      "contractVersion": "^4",
+      "optional": false,
+      "interfaces": [
+        "access-decision"
+      ],
+      "purpose": "Access decisions through the decide port."
+    },
+    {
+      "capability": "Clock",
+      "contractVersion": "^1",
+      "optional": false,
+      "interfaces": [
+        "current-time",
+        "temporal-validation",
+        "temporal-arithmetic",
+        "temporal-interchange"
+      ],
+      "purpose": "Canonical time."
+    },
+    {
+      "capability": "Configuration",
+      "contractVersion": "^1",
+      "optional": true,
+      "purpose": "Governed settings."
+    },
+    {
+      "capability": "LegalCompliance",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "qualified-constraint"
+      ],
+      "purpose": "Qualified constraints for admission, retention and disposition."
+    },
+    {
+      "capability": "Privacy",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Qualified privacy decisions for admission and disclosure."
+    },
+    {
+      "capability": "UI",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "component-library"
+      ],
+      "purpose": "Optional screens."
+    },
+    {
+      "capability": "SemanticPresentationTheme",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "effective-theme"
+      ],
+      "purpose": "Theme for optional screens."
+    },
+    {
+      "capability": "Clock",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "temporal-formatting"
+      ],
+      "purpose": "Localised display in optional screens."
+    },
+    {
+      "capability": "Integrations",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "External custody and witness connectivity."
+    },
+    {
+      "capability": "StorageService",
+      "contractVersion": "^1",
+      "optional": true,
+      "purpose": "Attachment availability observations."
+    },
+    {
+      "capability": "Scheduler",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "interfaces": [
+        "schedule-registration"
+      ],
+      "purpose": "Unattended maintenance tasks."
+    },
+    {
+      "capability": "MessageQueue",
+      "contractVersion": "0.0",
+      "optional": true,
+      "purpose": "Distributed delivery of claims and events."
+    },
+    {
+      "capability": "Cryptographic",
+      "contractVersion": "^1",
+      "optional": true,
+      "interfaces": [
+        "digital-signatures",
+        "authenticated-encryption"
+      ],
+      "purpose": "Signed proofs and selected payload protection."
+    },
+    {
+      "capability": "IamIntegration",
+      "contractVersion": "^1.0",
+      "optional": true,
+      "interfaces": [
+        "caller-resolution",
+        "access-decision-port"
+      ],
+      "purpose": "Assembled caller and decision ports."
+    },
+    {
+      "capability": "Logging",
+      "contractVersion": null,
+      "contractStatus": "unpublished",
+      "optional": true,
+      "purpose": "Bounded diagnostics."
+    }
+  ],
+  "publicExports": [
+    ".",
+    "./contracts",
+    "./client",
+    "./http",
+    "./relay",
+    "./migrate",
+    "./errors",
+    "./settings",
+    "./testing",
+    "./capability",
+    "./i18n/en-GB.json",
+    "./nuxt",
+    "./operator",
+    "./operator-messages",
+    "./operator-server",
+    "./operator-contract",
+    "./tailwind.css"
+  ],
+  "ports": [
+    {
+      "port": "pool",
+      "optional": false,
+      "purpose": "Scoped PostgreSQL runtime database."
+    },
+    {
+      "port": "resolveCaller",
+      "optional": false,
+      "purpose": "Verified human or service caller."
+    },
+    {
+      "port": "resolveProducer",
+      "optional": false,
+      "purpose": "Verified registered source."
+    },
+    {
+      "port": "resolveScope",
+      "optional": false,
+      "purpose": "Trusted custody scope."
+    },
+    {
+      "port": "decide",
+      "optional": false,
+      "purpose": "Current access decision, failing closed."
+    },
+    {
+      "port": "admit",
+      "optional": false,
+      "purpose": "Legal, privacy and retention admission."
+    },
+    {
+      "port": "approvals",
+      "optional": false,
+      "purpose": "Procedure and approval evidence."
+    },
+    {
+      "port": "digestPolicy",
+      "optional": false,
+      "purpose": "Approved digest profile policy."
+    },
+    {
+      "port": "clock",
+      "optional": true,
+      "purpose": "Clock port; system clock by default."
+    },
+    {
+      "port": "readTime",
+      "optional": true,
+      "purpose": "Time assurance; required for verified-time operations."
+    },
+    {
+      "port": "diagnostics",
+      "optional": true,
+      "purpose": "Diagnostic signal consumer."
+    },
+    {
+      "port": "resources",
+      "optional": true,
+      "purpose": "Attachment observations."
+    },
+    {
+      "port": "witness",
+      "optional": true,
+      "purpose": "Independent monotonic witness."
+    },
+    {
+      "port": "externalCustody",
+      "optional": true,
+      "purpose": "External custody provider."
+    },
+    {
+      "port": "destinations",
+      "optional": true,
+      "purpose": "Approved export destinations."
+    }
+  ]
+}
