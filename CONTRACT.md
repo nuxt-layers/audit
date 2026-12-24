@@ -287,7 +287,7 @@ Audit calls these directly through their published packages, or receives them th
 | Provider and interface | Use | Binding | Required |
 |---|---|---|---|
 | Error Normalisation: `normaliseError`, `Catalogue` | Safe error projections | Package | Yes |
-| UUID Generator: `generate-uuid` version 4 | Evidence and control identities | Package | Yes; contract unpublished |
+| UUID Generator: `generate-uuid` version 4 | Evidence and control identities | Package | Yes; published target contract 1 |
 | Cryptographic: `generateDigest`, `verifyDigest`, profile `sha256-v1` | Commitments | Package; Audit supplies context and authority | Yes |
 | Cryptographic: signatures, envelopes | Signed proofs, selected payload protection | Package | Selected mode |
 | Clock: `ClockPort`, parsing, arithmetic, interchange; formatting for presentation | Canonical time | Package; `clock` override | Yes; formatting only with GUI |
@@ -1257,3 +1257,11 @@ Return accepted only for matching sourceEventId and nonempty evidenceId from com
 ## Scheduler independent custody handoff (target version 1)
 
 Scheduler EvidencePort.listIntents supplies committed intent identity, exact scoped target/action, actor, fingerprint, revision, time and correlation. Audit-bound independent relay uses registered Scheduler event definition, AuditAssertion sourceEventId=intentId, action and target, outcome 'attempted' (a prior intent, never committed), occurrenceTime from intent, observationTime qualified at intake, sourceRevision decimal encoding, correlation and registered safe fingerprint field. Trusted context supplies producer and directly authenticated actor/assurance attribution; no self-asserted tenant. Preserve canonical Audit assertion fingerprint separately from Scheduler intent fingerprint, reconcileReceipt with original sourceEventId and exact canonical assertion fingerprint after uncertain response. Only accepted matching sourceEventId, evidenceId and independently verified immutable facts qualify scheduler EvidenceReceipt.accepted with custodyRef, exact intent fingerprint and revision. Pending/uncertain/unavailable never qualify. RecordCustody validates matching authenticated receipt and current actor authority; final outcome recorded independently after effect. Audit never grants domain permission or calls Scheduler during intake. Audit task registration through general trusted Contribution retains audit.tasks() shape, source-owned checkpoints and fence; unavailable Scheduler may not fabricate unattended maintenance completion.
+
+## UUID Generator dependency binding
+
+Provider: `UUIDGenerator` contract version 1 (`1.0.0-target`), root package `@nuxt-layers/uuid-generator`; consult its root `CONTRACT.md`. This is a required dependency for generated evidence and control UUIDs. The published target is sufficient for implementation and isolated contract substitutes, not proof of installed or operational compatibility.
+
+Use the synchronous `generate-uuid` operation, `generateUuid(4)`. Accept only `result.ok === true` with the requested supported version, RFC variant 2, canonical lowercase `result.value.text` and matching 16-octet bytes; project the text to any existing owner-local ID-only binding. Do not change existing owner-local signatures or pass business context into the UUID library. No new host business service or provider API is implied.
+
+Refuse the affected new allocation or admission using the owner's existing failure result; do not fabricate an identifier or silently fall back. Map `ok: false` or invalid provider output safely at the owner boundary without disclosing raw identifiers or provider exceptions. The record owner enforces scope and atomic uniqueness; retry a confirmed collision only within its bounded policy, never overwrite, and preserve an already allocated identifier on command replay or import. UUID validity does not grant access, prove existence, or establish trusted time. Test-only substitutes reproduce both successful and failed typed results; operational use requires independently accepted compatible revisions.
