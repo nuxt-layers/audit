@@ -1,0 +1,717 @@
+{
+  "schemaVersion": 1,
+  "profile": "conceptual",
+  "id": "audit",
+  "name": "Audit",
+  "description": "Owns governed evidence taxonomy, attributable evidence custody, integrity and completeness assessment, retention, scoped review and qualified attestations; not source business decisions, Logging or Observability.",
+  "kind": "capability",
+  "subtype": "service",
+  "classification": "platform",
+  "ownership": "domain",
+  "designRecord": "docs/capabilities/audit/capability-record.md",
+  "provides": [
+    {
+      "id": "evidence-definition",
+      "type": "service",
+      "description": "Govern versioned evidence definitions, capture policy and coverage eligibility."
+    },
+    {
+      "id": "evidence-intake",
+      "type": "command",
+      "description": "Accept or reject attributable assertions and issue independent custody receipts."
+    },
+    {
+      "id": "evidence-query",
+      "type": "query",
+      "description": "Supply authorised redacted evidence timelines and provenance."
+    },
+    {
+      "id": "integrity-and-completeness",
+      "type": "query",
+      "description": "Verify evidence integrity and qualify gaps against source expectations."
+    },
+    {
+      "id": "evidence-review",
+      "type": "service",
+      "description": "Maintain evidential annotations, disputes and review findings without owning investigations."
+    },
+    {
+      "id": "retention-and-preservation",
+      "type": "service",
+      "description": "Apply scoped retention, holds, redaction and disposal constraints."
+    },
+    {
+      "id": "evidence-portability",
+      "type": "service",
+      "description": "Govern authorised evidence export, import and qualified custody transfer."
+    },
+    {
+      "id": "coverage-and-reconciliation",
+      "type": "service",
+      "description": "Reconcile expected source evidence, gaps and replay status."
+    },
+    {
+      "id": "health-and-control-evidence",
+      "type": "query",
+      "description": "Supply qualified intake, verification and control health."
+    },
+    {
+      "id": "evidence-attestation",
+      "type": "query",
+      "description": "Supply scoped attestations, proof and declared assurance limits."
+    },
+    {
+      "id": "audit-errors",
+      "type": "errors",
+      "description": "Stable source-owned error definitions and safe message references."
+    },
+    {
+      "id": "audit-http",
+      "type": "http-api",
+      "description": "Optional bounded authenticated operator transport for typed operations."
+    },
+    {
+      "id": "audit-presentation",
+      "type": "presentation",
+      "description": "Optional embeddable evidence review and administration workspace."
+    },
+    {
+      "id": "help-resources",
+      "type": "data",
+      "description": "Versioned scoped native help contributions."
+    },
+    {
+      "id": "internationalisation-resources",
+      "type": "data",
+      "description": "Versioned namespaced Audit interface messages."
+    },
+    {
+      "id": "audit-events",
+      "type": "event",
+      "description": "Qualified Audit-owned custody, control and verification status events."
+    },
+    {
+      "id": "audit-jobs",
+      "type": "service",
+      "description": "Durable bounded work, progress, cancellation and reconciliation."
+    },
+    {
+      "id": "audit-reports",
+      "type": "query",
+      "description": "Qualified scoped native measures and public reporting projection."
+    },
+    {
+      "id": "audit-configuration",
+      "type": "configuration",
+      "description": "Versioned Audit setting declarations and effective policy view."
+    },
+    {
+      "id": "audit-diagnostics",
+      "type": "event",
+      "description": "Source-owned minimised diagnostic and operational signal contribution."
+    },
+    {
+      "id": "audit-schema",
+      "type": "data",
+      "description": "Versioned canonical Audit Evidence Schema and public model definitions."
+    },
+    {
+      "id": "audit-control-history",
+      "type": "query",
+      "description": "Protected Audit-of-Audit history and qualified disclosure."
+    },
+    {
+      "id": "audit-worker",
+      "type": "port",
+      "description": "Bounded worker, outbox and reconciliation handlers."
+    },
+    {
+      "id": "audit-authority",
+      "type": "service",
+      "description": "Qualified exclusive external authority partition transfer."
+    }
+  ],
+  "requires": [
+    {
+      "id": "error-normalisation",
+      "optional": false,
+      "scope": "Shared error contract",
+      "rationale": "Use canonical error definitions and normalised disclosure."
+    },
+    {
+      "id": "random-signature",
+      "interface": "generate-uuid",
+      "optional": false,
+      "scope": "Generated evidence and control UUIDs",
+      "rationale": "Use designated identifier generation rather than duplicate it."
+    },
+    {
+      "id": "cryptographic",
+      "optional": false,
+      "scope": "Canonical evidence commitments",
+      "rationale": "Use the versioned public content digest generation/verification contract, with no consumer cryptographic mechanism.",
+      "interface": "content-digests"
+    },
+    {
+      "id": "authentication",
+      "interface": "authentication-assertion",
+      "optional": false,
+      "scope": "Trusted producer and caller authority",
+      "rationale": "Independently established authentication evidence; no reciprocal blocking capture."
+    },
+    {
+      "id": "identity",
+      "interface": "standing-query",
+      "optional": false,
+      "scope": "Trusted principal and scope",
+      "rationale": "Establish current standing through independent authority or verifiable supplied evidence."
+    },
+    {
+      "id": "authorisation",
+      "interface": "access-decision",
+      "optional": false,
+      "scope": "Protected evidence operations",
+      "rationale": "Independent scoped server-side decisions; refusal if authority cannot be established."
+    },
+    {
+      "id": "configuration",
+      "optional": true,
+      "scope": "Selected configuration provider",
+      "absenceMode": "Compose validated effective declarations through the host; no invented legal or governance policy.",
+      "rationale": "Manage declared technical settings when selected."
+    },
+    {
+      "id": "legal-compliance",
+      "interface": "qualified-constraint",
+      "optional": true,
+      "scope": "Applicable legal constraint provider",
+      "absenceMode": "Require independently established applicable constraints; block affected operations if unavailable.",
+      "rationale": "Legal duties remain with the governing authority."
+    },
+    {
+      "id": "privacy",
+      "optional": true,
+      "scope": "Applicable privacy and rights provider",
+      "absenceMode": "Require independently established applicable constraints and rights decisions; block affected operations if unavailable.",
+      "rationale": "Privacy authority remains external."
+    },
+    {
+      "id": "ui",
+      "interface": "component-library",
+      "optional": true,
+      "scope": "GUI enabled",
+      "absenceMode": "Headless operation; workspace unavailable.",
+      "rationale": "Reuse designated shared presentation components."
+    },
+    {
+      "id": "theme-manager",
+      "interface": "effective-theme",
+      "optional": true,
+      "scope": "GUI enabled",
+      "absenceMode": "Headless operation; workspace unavailable.",
+      "rationale": "Reuse designated theme and presentation vocabulary."
+    },
+    {
+      "id": "clock",
+      "interface": "current-time",
+      "optional": false,
+      "scope": "Receipt, effective time and expiry",
+      "rationale": "Canonical current time and separate trusted provider assurance."
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-validation",
+      "optional": false,
+      "scope": "Time validation",
+      "rationale": "Validate canonical temporal representations."
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-arithmetic",
+      "optional": false,
+      "scope": "Retention and deadlines",
+      "rationale": "Use shared temporal arithmetic."
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-interchange",
+      "optional": false,
+      "scope": "Evidence interchange",
+      "rationale": "Canonical UTC protocol semantics."
+    },
+    {
+      "id": "clock",
+      "interface": "temporal-formatting",
+      "optional": true,
+      "scope": "GUI enabled",
+      "absenceMode": "Headless canonical UTC values remain available.",
+      "rationale": "Locale-sensitive display without changing authoritative instants."
+    },
+    {
+      "id": "integrations",
+      "optional": true,
+      "scope": "External provider feature",
+      "absenceMode": "Native custody; external feature disabled unless a conforming independent public provider is selected.",
+      "rationale": "Provider connection and verified external mapping where selected."
+    },
+    {
+      "id": "storage",
+      "optional": true,
+      "scope": "Supporting attachment verification",
+      "absenceMode": "Only independently supplied reference evidence; unavailable bytes qualify verification.",
+      "rationale": "Storage owns file custody and its observations."
+    },
+    {
+      "id": "scheduler",
+      "interface": "schedule-registration",
+      "optional": true,
+      "scope": "Unattended operational maintenance",
+      "absenceMode": "On-demand headless authorised handlers remain available; unattended operational readiness is not established.",
+      "rationale": "Selected operational mode requires recurring maintenance through Scheduler, without making core intake depend on dispatch."
+    },
+    {
+      "id": "message-queue",
+      "optional": true,
+      "scope": "Selected distributed delivery",
+      "absenceMode": "Direct native submission and independently consumed outbox remain available; distributed delivery unavailable.",
+      "rationale": "Use provider-owned transport for committed claims and events when selected."
+    },
+    {
+      "id": "cryptographic",
+      "interface": "cryptographic-profiles",
+      "optional": false,
+      "scope": "Profile eligibility and historical verification",
+      "rationale": "Resolve approved current and recorded profiles."
+    },
+    {
+      "id": "cryptographic",
+      "interface": "digital-signatures",
+      "optional": true,
+      "scope": "Selected signed proof profile",
+      "absenceMode": "Local digest-chain verification with explicit limitations; refuse profiles requiring signatures.",
+      "rationale": "Selected signatures must use reviewed common operations."
+    },
+    {
+      "id": "cryptographic",
+      "interface": "authenticated-encryption",
+      "optional": true,
+      "scope": "Selected application-level evidence envelope protection",
+      "absenceMode": "Only separately authorised provider-level protected storage; refuse policy requiring application-level protection.",
+      "rationale": "Reuse common envelope protection where policy requires it."
+    },
+    {
+      "id": "iam-integration",
+      "interface": "caller-resolution",
+      "optional": true,
+      "scope": "Host-selected IAM suite composition",
+      "absenceMode": "Shared Caller/Access contracts bound to conforming independent member authority; no substitute identity engine.",
+      "rationale": "Suite composition supplies common caller port."
+    },
+    {
+      "id": "iam-integration",
+      "interface": "access-decision-port",
+      "optional": true,
+      "scope": "Host-selected IAM suite composition",
+      "absenceMode": "Shared Access port bound to conforming independent Authorisation decision.",
+      "rationale": "Suite composition supplies common access port."
+    }
+  ],
+  "relationships": [
+    {
+      "target": "authentication",
+      "type": "information-exchange",
+      "rationale": "Trusted actor/scope and source outcomes support risk-selected evidence; no circular IAM dependency."
+    },
+    {
+      "target": "identity",
+      "type": "information-exchange",
+      "rationale": "Trusted actor/scope and source outcomes support risk-selected evidence; no circular IAM dependency."
+    },
+    {
+      "target": "authorisation",
+      "type": "information-exchange",
+      "rationale": "Trusted actor/scope and source outcomes support risk-selected evidence; no circular IAM dependency."
+    },
+    {
+      "target": "profile",
+      "type": "information-exchange",
+      "rationale": "Trusted actor/scope and source outcomes support risk-selected evidence; no circular IAM dependency."
+    },
+    {
+      "target": "configuration",
+      "type": "information-exchange",
+      "rationale": "Effective policy, qualified duties, trust and temporal provenance constrain capture and retention."
+    },
+    {
+      "target": "privacy",
+      "type": "information-exchange",
+      "rationale": "Effective policy, qualified duties, trust and temporal provenance constrain capture and retention."
+    },
+    {
+      "target": "legal-compliance",
+      "type": "information-exchange",
+      "rationale": "Effective policy, qualified duties, trust and temporal provenance constrain capture and retention."
+    },
+    {
+      "target": "verification",
+      "type": "information-exchange",
+      "rationale": "Effective policy, qualified duties, trust and temporal provenance constrain capture and retention."
+    },
+    {
+      "target": "clock",
+      "type": "information-exchange",
+      "rationale": "Effective policy, qualified duties, trust and temporal provenance constrain capture and retention."
+    },
+    {
+      "target": "message-queue",
+      "type": "information-exchange",
+      "rationale": "Source outbox transport and provider custody are distinct from Audit acceptance; qualified evidence and recovery boundaries remain separate."
+    },
+    {
+      "target": "integrations",
+      "type": "information-exchange",
+      "rationale": "Source outbox transport and provider custody are distinct from Audit acceptance; qualified evidence and recovery boundaries remain separate."
+    },
+    {
+      "target": "storage",
+      "type": "information-exchange",
+      "rationale": "Source outbox transport and provider custody are distinct from Audit acceptance; qualified evidence and recovery boundaries remain separate."
+    },
+    {
+      "target": "logging",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "observability",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "error-normalisation",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "reporting",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "search",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "export",
+      "type": "information-exchange",
+      "rationale": "Diagnostics, safe error projection, derived reporting, search and rendering do not substitute for accountable custody."
+    },
+    {
+      "target": "asset",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "accounting",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "billing",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "booking",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "caching",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "checkout",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "comments-engine",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "content-editor",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "content-security",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "course",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "assessment",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "credentials",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "training",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "qualification",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "events",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "attendance",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "federation",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "help",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "iam-integration",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "inventory",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "invoice",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "job",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "recruitment",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "localisation",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "location",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "logistics",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "quality",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "facility",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "mailer",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "marketplace",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "media",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "membership",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "metadata",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "notifications",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "moderation",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "office",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "organisation-console",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "order",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "process",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "product",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "publisher",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "pricing",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "project",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "task",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "reviews",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "scheduler",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "shop",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "site-hosting",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "subscription",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "time-attendance",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "ui",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "user",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "warehouse",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "workflow",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "todo",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "shopping-basket",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "manufacturing",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    },
+    {
+      "target": "seo",
+      "type": "information-exchange",
+      "rationale": "Record documents reciprocal risk-selected source evidence or scoped evidence consumption; source authority remains independent. Specific operation and capture tier require reconciliation."
+    }
+  ],
+  "governingDecisions": [
+    "ADR-0001",
+    "ADR-0002",
+    "ADR-0009",
+    "ADR-0011",
+    "ADR-0012",
+    "ADR-0016",
+    "ADR-0017",
+    "ADR-0018",
+    "ADR-0019",
+    "ADR-0020",
+    "ADR-0021",
+    "ADR-0022"
+  ],
+  "unresolvedRelationships": [],
+  "presentation": "optional"
+}
